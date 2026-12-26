@@ -11,8 +11,14 @@
     current: null,
     dirty: false,
     dashFilter: 'all',
+    sortBy: localStorage.getItem('hoshino-studio-sort-by') || 'updated',
+    sortDesc: localStorage.getItem('hoshino-studio-sort-dir') !== 'asc',
     selectedDiffFile: '',
     lastAiReply: '',
+    lastAiTarget: null,
+    chatMessages: [],
+    workspaces: [],
+    activeWorkspaceId: '',
   };
 
   // ---------- 16+ 博客专属样式模板 ----------
@@ -66,21 +72,42 @@
     return data;
   }
 
-  // ---------- 视图切换 ----------
+  // ---------- 视图切换与平滑导航动画 ----------
+  function updateRailIndicator() {
+    const active = document.querySelector('#rail-items .rail-btn.is-active');
+    const indicator = $('rail-indicator');
+    if (!active || !indicator) return;
+    const top = active.offsetTop + (active.offsetHeight - 20) / 2;
+    indicator.style.transform = `translateY(${top}px)`;
+    indicator.style.opacity = '1';
+  }
+
   function switchView(view) {
     state.activeView = view;
     document.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.view === view));
-    document.querySelectorAll('.view-pane').forEach((p) => p.classList.toggle('hidden', p.id !== `view-${view}`));
+    document.querySelectorAll('.view-pane').forEach((p) => {
+      const isTarget = p.id === `view-${view}`;
+      p.classList.toggle('hidden', !isTarget);
+      if (isTarget) {
+        p.classList.remove('view-enter');
+        void p.offsetWidth;
+        p.classList.add('view-enter');
+      }
+    });
+    updateRailIndicator();
+
     const isEditor = view === 'editor';
     $('editor-top-controls').classList.toggle('hidden', !isEditor);
     $('editor-action-btns').classList.toggle('hidden', !isEditor);
     if (!isEditor) $('meta-panel').classList.add('hidden');
 
     if (view === 'editor' && cmEditor) setTimeout(() => cmEditor.refresh(), 20);
+    if (view === 'ai') syncAiPreviewPane();
     if (view === 'posts') renderPostsDashboard();
     if (view === 'media') loadImages();
     if (view === 'friends') loadFriends();
     if (view === 'publish') loadPublishCenter();
+    if (view === 'settings') renderSettingsView();
   }
 
   // ---------- CodeMirror 5 专业高亮与折叠编辑器封装 ----------
@@ -412,8 +439,9 @@
     const cfg = CARD_BUILDERS[type];
     if (!cfg) return;
     activeCardEdit = { type, range };
-    $('card-modal-title').textContent = range ? `✏️ 编辑「${cfg.title}」` : `＋ 插入「${cfg.title}」`;
-    $('card-modal-submit').textContent = range ? '保存修改' : '插入到正文';
+    $('card-modal-title').textContent = range ? `编辑「${cfg.title}」` : `插入「${cfg.title}」`;
+    $('card-modal-submit').textContent = range ? '保存修改' : '插入';
+    $('delete-card-modal')?.classList.toggle('hidden', !range);
     $('card-builder-fields').innerHTML = cfg.fields
       .map((f) => {
         const val = initialValues[f.name] ?? '';
@@ -433,17 +461,17 @@
     $('card-builder-fields').querySelector('input, textarea, select')?.focus();
   }
 
-  // ---------- Notion 风格 / 斜杠快捷菜单 ----------
+  // ---------- 斜杠快捷菜单 ----------
   const SLASH_ITEMS = [
-    { key: 'note', label: '彩色提示框', desc: '蓝/橙/绿提示块', kind: 'builder' },
-    { key: 'game-card', label: '游戏记录卡片', desc: '封面+评分+短评', kind: 'builder' },
-    { key: 'link-card', label: '精美外链卡片', desc: '标题与网址跳转', kind: 'builder' },
-    { key: 'okr', label: 'OKR 进度卡', desc: '目标与进度条', kind: 'builder' },
-    { key: 'quot', label: '名言大引号', desc: '居中引言块', kind: 'builder' },
-    { key: 'fold', label: '折叠面板', desc: '点击展开详情', kind: 'builder' },
-    { key: 'compare', label: '双栏对比卡', desc: '左右对比', kind: 'builder' },
-    { key: 'heimu', label: '黑幕刮刮乐', desc: '悬停显露吐槽', kind: 'snippet' },
-    { key: 'mark-yellow', label: '荧光高亮', desc: '黄底行内标记', kind: 'snippet' },
+    { key: 'note', label: '提示框', desc: '信息 / 警告 / 结论', kind: 'builder' },
+    { key: 'quot', label: '引用块', desc: '居中引言', kind: 'builder' },
+    { key: 'link-card', label: '外链卡片', desc: '标题与链接', kind: 'builder' },
+    { key: 'fold', label: '折叠块', desc: '可展开详情', kind: 'builder' },
+    { key: 'compare', label: '双栏对比', desc: '并排对照', kind: 'builder' },
+    { key: 'okr', label: '进度卡片', desc: '目标与进度条', kind: 'builder' },
+    { key: 'game-card', label: '评分卡片', desc: '封面与短评', kind: 'builder' },
+    { key: 'heimu', label: '剧透遮罩', desc: '悬停显示', kind: 'snippet' },
+    { key: 'mark-yellow', label: '高亮', desc: '重点标记', kind: 'snippet' },
     { key: 'timeline', label: '时间轴', desc: '按日期记录', kind: 'snippet' },
     { key: 'tabs', label: '标签页切换', desc: '多选项卡', kind: 'snippet' },
     { key: 'gallery', label: '多图画廊', desc: '双列图片墙', kind: 'snippet' },
@@ -566,28 +594,140 @@
       });
     });
 
-    // 为预览区中支持可视化编辑的专属卡片绑定「点击直接编辑」
+    // 为预览区中支持可视化编辑的专属卡片绑定「点击直接编辑」与「拖拽重排」
+    let draggedCardInfo = null;
+    const clearDropIndicators = () => {
+      previewEl.querySelectorAll('.drop-target-before, .drop-target-after').forEach((el) => {
+        el.classList.remove('drop-target-before', 'drop-target-after');
+      });
+    };
+
+    const findBlockRangeForElement = (el) => {
+      if (el.dataset.cardType) {
+        const cfg = CARD_BUILDERS[el.dataset.cardType];
+        return cfg ? findNthHtmlBlock(getEditorValue(), cfg.tag, cfg.cls, Number(el.dataset.cardIdx)) : null;
+      }
+      const txt = (el.textContent || '').trim().split(/\r?\n/)[0]?.trim();
+      if (!txt || txt.length < 2) return null;
+      const src = getEditorValue();
+      const idx = src.indexOf(txt.slice(0, 40));
+      if (idx < 0) return null;
+      const lineStart = src.lastIndexOf('\n', idx) + 1;
+      const lineEndIdx = src.indexOf('\n', idx + Math.min(txt.length, 40));
+      return { start: lineStart, end: lineEndIdx === -1 ? src.length : lineEndIdx };
+    };
+
+    const moveCardInSource = (fromRange, toRange, placeAfter) => {
+      if (!fromRange || !toRange) return false;
+      if (toRange.start >= fromRange.start && toRange.start <= fromRange.end) return false;
+      const src = getEditorValue();
+      const blockText = src.slice(fromRange.start, fromRange.end).trim();
+      let insertPos = placeAfter ? toRange.end : toRange.start;
+      let nextSrc = src.slice(0, fromRange.start) + src.slice(fromRange.end);
+      const removedLen = fromRange.end - fromRange.start;
+      if (insertPos > fromRange.start) insertPos -= removedLen;
+      const before = nextSrc.slice(0, insertPos).replace(/\n*$/, '');
+      const after = nextSrc.slice(insertPos).replace(/^\n*/, '');
+      const merged = `${before ? before + '\n\n' : ''}${blockText}${after ? '\n\n' + after : '\n'}`;
+      if (cmEditor) {
+        cmEditor.operation(() => {
+          cmEditor.setValue(merged);
+        });
+      } else {
+        $('editor').value = merged;
+      }
+      markDirty(true);
+      updatePreview();
+      setStatus('已调整组件顺序（Ctrl+Z 可撤销）');
+      return true;
+    };
+
     Object.entries(CARD_BUILDERS).forEach(([type, cfg]) => {
       const nodes = previewEl.querySelectorAll(`.${cfg.cls}`);
       nodes.forEach((node, idx) => {
         node.classList.add('preview-editable');
+        node.setAttribute('draggable', 'true');
+        node.dataset.cardType = type;
+        node.dataset.cardIdx = String(idx);
+
         node.addEventListener('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
           const range = findNthHtmlBlock(getEditorValue(), cfg.tag, cfg.cls, idx);
           if (!range) {
-            setStatus('⚠️ 未能在源码中精准定位该卡片，请在左侧直接编辑');
+            setStatus('未能在源码中定位该组件，请在左侧直接编辑');
             return;
           }
           openCardBuilder(type, cfg.extract(node), range);
         });
+
+        node.addEventListener('dragstart', (e) => {
+          const range = findNthHtmlBlock(getEditorValue(), cfg.tag, cfg.cls, idx);
+          if (!range) { e.preventDefault(); return; }
+          draggedCardInfo = { type, idx, range };
+          node.classList.add('is-dragging');
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', `${type}:${idx}`);
+        });
+
+        node.addEventListener('dragend', () => {
+          node.classList.remove('is-dragging');
+          clearDropIndicators();
+          draggedCardInfo = null;
+        });
+      });
+    });
+
+    Array.from(previewEl.children).forEach((child) => {
+      child.addEventListener('dragover', (e) => {
+        if (!draggedCardInfo) return;
+        e.preventDefault();
+        clearDropIndicators();
+        const rect = child.getBoundingClientRect();
+        const placeAfter = e.clientY > rect.top + rect.height / 2;
+        child.classList.add(placeAfter ? 'drop-target-after' : 'drop-target-before');
+      });
+      child.addEventListener('drop', (e) => {
+        if (!draggedCardInfo) return;
+        e.preventDefault();
+        const rect = child.getBoundingClientRect();
+        const placeAfter = e.clientY > rect.top + rect.height / 2;
+        const targetRange = findBlockRangeForElement(child);
+        const fromInfo = draggedCardInfo;
+        clearDropIndicators();
+        draggedCardInfo = null;
+        if (targetRange && moveCardInSource(fromInfo.range, targetRange, placeAfter)) {
+          requestAnimationFrame(() => {
+            const moved = previewEl.querySelectorAll(`.${CARD_BUILDERS[fromInfo.type].cls}`)[0];
+            moved?.classList.add('is-dropped');
+            setTimeout(() => moved?.classList.remove('is-dropped'), 380);
+          });
+        }
       });
     });
 
     $('status-words').textContent = `${countWords(md)} 字`;
+    if (state.activeView === 'ai') syncAiPreviewPane();
   }
 
-  // ---------- 文章加载、写作台与总览 ----------
+  // ---------- 文章排序、写作台列表与总览 ----------
+  function sortPostList(list) {
+    const dir = state.sortDesc ? -1 : 1;
+    return [...list].sort((a, b) => {
+      if (state.sortBy === 'words') return ((a.words || 0) - (b.words || 0)) * dir;
+      if (state.sortBy === 'section') {
+        const sc = String(a.section || '').localeCompare(String(b.section || '')) * dir;
+        return sc || String(a.title || '').localeCompare(String(b.title || ''));
+      }
+      if (state.sortBy === 'created') {
+        return (new Date(a.pubDate || 0).getTime() - new Date(b.pubDate || 0).getTime()) * dir;
+      }
+      const ta = new Date(a.updatedDate || a.pubDate || 0).getTime();
+      const tb = new Date(b.updatedDate || b.pubDate || 0).getTime();
+      return (ta - tb) * dir;
+    });
+  }
+
   async function loadPosts(openFirst = false) {
     const data = await api('/api/posts');
     state.posts = data.posts || [];
@@ -599,17 +739,20 @@
     }
   }
 
-  function renderEditorPostList() {
+  function renderEditorPostList(animate = false) {
     const q = $('search-posts').value.trim().toLowerCase();
-    const filtered = state.posts.filter((p) => !q || p.title.toLowerCase().includes(q) || p.section.toLowerCase().includes(q));
+    const filtered = sortPostList(
+      state.posts.filter((p) => !q || p.title.toLowerCase().includes(q) || p.section.toLowerCase().includes(q))
+    );
     $('post-list').innerHTML = filtered
-      .map((post) => {
+      .map((post, i) => {
         const active = state.current?.filename === post.filename ? 'is-active' : '';
+        const anim = animate ? `is-animating" style="animation-delay:${Math.min(i * 18, 160)}ms` : '';
         const pill = post.draft ? `<span class="pill pill-draft">草稿</span>` : `<span class="pill pill-pub">已发布</span>`;
         return `
-          <div class="post-item ${active}" data-filename="${escapeHtml(post.filename)}">
+          <div class="post-item ${active} ${anim}" data-filename="${escapeHtml(post.filename)}">
             <div class="post-item-title">
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${post.sticky ? '📌 ' : ''}${escapeHtml(post.title)}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${post.sticky ? '[顶] ' : ''}${escapeHtml(post.title)}</span>
             </div>
             <div class="post-item-meta">${pill}<span>${escapeHtml(post.section)}</span><span>·</span><span>${post.words}字</span></div>
           </div>`;
@@ -621,39 +764,87 @@
     });
   }
 
+  let activeFloatingMenu = null;
+  function closeFloatingMenu() {
+    if (activeFloatingMenu) {
+      activeFloatingMenu.remove();
+      activeFloatingMenu = null;
+    }
+    document.querySelectorAll('.cselect-trigger.is-open').forEach((t) => t.classList.remove('is-open'));
+  }
+
+  function openPostOpenMenu(anchorEl, post) {
+    closeFloatingMenu();
+    const rect = anchorEl.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'floating-menu';
+    menu.innerHTML = `
+      <button type="button" class="floating-menu-item" data-open-act="default">用默认应用打开</button>
+      <button type="button" class="floating-menu-item" data-open-act="folder">在文件资源管理器中定位</button>
+      <button type="button" class="floating-menu-item" data-open-act="openwith">选择其他打开方式...</button>`;
+    document.body.appendChild(menu);
+    const mw = menu.offsetWidth || 180;
+    const mh = menu.offsetHeight || 110;
+    menu.style.left = `${Math.min(window.innerWidth - mw - 10, Math.max(10, rect.right - mw))}px`;
+    menu.style.top = `${rect.bottom + mh + 10 > window.innerHeight ? rect.top - mh - 6 : rect.bottom + 6}px`;
+    activeFloatingMenu = menu;
+
+    menu.querySelectorAll('[data-open-act]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const act = btn.dataset.openAct;
+        closeFloatingMenu();
+        if (act === 'default') {
+          await window.hoshinoDesktop?.openPath?.(post.filePath);
+          setStatus(`已使用系统默认应用打开 ${post.filename}`);
+        } else if (act === 'folder') {
+          await window.hoshinoDesktop?.showInFolder?.(post.filePath);
+          setStatus(`已在资源管理器中定位 ${post.filename}`);
+        } else if (act === 'openwith') {
+          await window.hoshinoDesktop?.openWithSystem?.(post.filePath);
+          setStatus(`已调出系统打开方式`);
+        }
+      });
+    });
+  }
+
   function renderPostsDashboard() {
     if (state.stats) {
-      $('posts-summary').textContent = `共 ${state.stats.total} 篇（已发布 ${state.stats.published} · 草稿 ${state.stats.drafts}）· 全站约 ${state.stats.totalWords.toLocaleString()} 字`;
+      $('posts-summary').textContent = `共 ${state.stats.total} 篇（已发布 ${state.stats.published} · 草稿 ${state.stats.drafts}）· 约 ${state.stats.totalWords.toLocaleString()} 字`;
     }
     const f = state.dashFilter;
-    const list = state.posts.filter((p) => {
-      if (f === 'all') return true;
-      if (f === 'published') return !p.draft;
-      if (f === 'draft') return p.draft;
-      return p.section === f;
-    });
+    const list = sortPostList(
+      state.posts.filter((p) => {
+        if (f === 'all') return true;
+        if (f === 'published') return !p.draft;
+        if (f === 'draft') return p.draft;
+        return p.section === f;
+      })
+    );
 
     $('dash-posts-grid').innerHTML = list.length
       ? list
-          .map((p) => {
+          .map((p, i) => {
             const pill = p.draft ? `<span class="pill pill-draft">草稿</span>` : `<span class="pill pill-pub">已发布</span>`;
             const pub = p.pubDate ? new Date(p.pubDate).toISOString().slice(0, 10) : '--';
             return `
-              <div class="dash-post-row">
+              <div class="dash-post-row" style="animation-delay:${Math.min(i * 20, 180)}ms">
                 <div class="dash-post-info">
                   <div class="dash-post-title">
-                    <span>${p.sticky ? '📌 ' : ''}${escapeHtml(p.title)}</span>
+                    <span>${p.sticky ? '[顶] ' : ''}${escapeHtml(p.title)}</span>
                     ${pill}
                     <span class="badge">${escapeHtml(p.section)}</span>
                   </div>
-                  <div class="dash-post-sub">${escapeHtml(p.filename)} · 发布 ${pub} · ${p.words} 字</div>
+                  <div class="dash-post-sub">${escapeHtml(p.filename)} · ${pub} · ${p.words} 字</div>
                 </div>
                 <div class="dash-post-actions">
-                  <button class="btn btn-primary" data-dash-edit="${escapeHtml(p.filename)}">✍️ 编辑</button>
-                  <button class="btn btn-soft" data-dash-typora="${escapeHtml(p.filename)}">📝 Typora</button>
-                  <button class="btn btn-soft" data-dash-touch="${escapeHtml(p.filename)}">🕒 刷新日期</button>
-                  <button class="btn btn-soft" data-dash-draft="${escapeHtml(p.filename)}">${p.draft ? '🌍 发布' : '📄 转草稿'}</button>
-                  <button class="btn btn-soft" data-dash-sticky="${escapeHtml(p.filename)}">${p.sticky ? '取消置顶' : '📌 置顶'}</button>
+                  <button class="btn btn-primary" data-dash-edit="${escapeHtml(p.filename)}">编辑</button>
+                  <div class="split-open-group">
+                    <button type="button" class="btn btn-soft split-open-main" data-dash-open="${escapeHtml(p.filename)}">打开</button>
+                    <button type="button" class="btn btn-soft split-open-caret" data-dash-open-menu="${escapeHtml(p.filename)}" title="更多打开方式">▾</button>
+                  </div>
+                  <button class="btn btn-soft" data-dash-touch="${escapeHtml(p.filename)}">刷新</button>
+                  <button class="btn btn-soft" data-dash-draft="${escapeHtml(p.filename)}">${p.draft ? '发布' : '转草稿'}</button>
+                  <button class="btn btn-soft" data-dash-sticky="${escapeHtml(p.filename)}">${p.sticky ? '取消置顶' : '置顶'}</button>
                   <button class="btn btn-danger" data-dash-del="${escapeHtml(p.filename)}">删除</button>
                 </div>
               </div>`;
@@ -664,10 +855,22 @@
     $('dash-posts-grid').querySelectorAll('[data-dash-edit]').forEach((b) =>
       b.addEventListener('click', async () => { await openPost(b.dataset.dashEdit); switchView('editor'); })
     );
-    $('dash-posts-grid').querySelectorAll('[data-dash-typora]').forEach((b) =>
+    $('dash-posts-grid').querySelectorAll('[data-dash-open]').forEach((b) =>
       b.addEventListener('click', async () => {
-        const res = await api(`/api/posts/${encodeURIComponent(b.dataset.dashTypora)}/open-typora`, { method: 'POST' });
-        setStatus(`已使用 ${res.openedWith} 打开`);
+        const post = state.posts.find((p) => p.filename === b.dataset.dashOpen);
+        if (post?.filePath && window.hoshinoDesktop?.openPath) {
+          await window.hoshinoDesktop.openPath(post.filePath);
+          setStatus(`已使用默认应用打开 ${post.filename}`);
+        } else {
+          await api(`/api/posts/${encodeURIComponent(b.dataset.dashOpen)}/open-typora`, { method: 'POST' });
+        }
+      })
+    );
+    $('dash-posts-grid').querySelectorAll('[data-dash-open-menu]').forEach((b) =>
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const post = state.posts.find((p) => p.filename === b.dataset.dashOpenMenu);
+        if (post) openPostOpenMenu(b, post);
       })
     );
     $('dash-posts-grid').querySelectorAll('[data-dash-touch]').forEach((b) =>
@@ -716,10 +919,17 @@
     $('meta-sticky').checked = Number(fm.sticky) > 0;
     $('meta-file-info').textContent = `文件：${post.filename} · /posts/${fm.abbrlink || ''}/`;
     setEditorValue(post.content || '');
-    $('status-state').textContent = fm.draft ? '草稿 (draft: true)' : '已发布到本地仓库';
+    $('status-state').textContent = fm.draft ? '草稿' : '已发布';
     markDirty(false);
-    renderEditorPostList();
+    // 仅切换高亮状态，不重建 DOM，彻底避免切换文章时列表跳动
+    const existingItems = $('post-list').querySelectorAll('.post-item');
+    if (existingItems.length) {
+      existingItems.forEach((el) => el.classList.toggle('is-active', el.dataset.filename === post.filename));
+    } else {
+      renderEditorPostList(false);
+    }
     updatePreview();
+    syncAllCustomSelects();
     setStatus(`已打开 ${post.filename}`);
   }
 
@@ -789,8 +999,8 @@
     $('media-grid').innerHTML = state.imageDetails
       .map((img) => {
         const usageHtml = img.usedBy.length
-          ? `<span class="pill pill-pub">已引用 (${img.usedBy.length})</span> ${escapeHtml(img.usedBy.join(', '))}`
-          : `<span class="pill pill-unused">未引用</span> 可安全清理`;
+          ? `<span class="pill pill-pub">已引用 ${img.usedBy.length}</span> <span>${escapeHtml(img.usedBy.join(' · '))}</span>`
+          : `<span class="pill pill-unused">未引用</span> <span>可清理</span>`;
         return `
           <div class="media-card">
             <img class="media-thumb" src="${escapeHtml(img.webPath)}" alt="${escapeHtml(img.filename)}" loading="lazy" />
@@ -798,7 +1008,7 @@
               <div class="media-name" title="${escapeHtml(img.filename)}">${escapeHtml(img.filename)} · ${img.sizeKB} KB</div>
               <div class="media-usage">${usageHtml}</div>
               <div class="media-actions">
-                <button class="btn btn-soft" style="flex:1;" data-copy-md="${escapeHtml(img.markdown)}">📋 复制链接</button>
+                <button class="btn btn-soft" style="flex:1;" data-copy-md="${escapeHtml(img.markdown)}">复制链接</button>
                 <button class="btn btn-danger" data-del-img="${escapeHtml(img.filename)}">删除</button>
               </div>
             </div>
@@ -924,12 +1134,215 @@
     }
   }
 
+  const commitDetailCache = new Map();
+
+  function renderRefBadges(refsStr) {
+    if (!refsStr) return '';
+    return refsStr
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((ref) => {
+        let cls = 'git-ref-badge';
+        if (ref.startsWith('tag:')) cls += ' is-tag';
+        else if (ref.includes('/')) cls += ' is-remote';
+        return `<span class="${cls}">${escapeHtml(ref.replace(/^tag:\s*/, '🏷 '))}</span>`;
+      })
+      .join('');
+  }
+
+  function renderCommitDetailHtml(detail, commitHash) {
+    if (!detail) return `<div class="muted">正在加载提交详情...</div>`;
+    const filesHtml = (detail.files || []).length
+      ? `<div class="git-detail-files">${detail.files
+          .map((f) => {
+            const code = (f.status || 'M')[0].toUpperCase();
+            return `<div class="git-detail-file"><span class="git-file-tag st-${escapeHtml(code)}">${escapeHtml(code)}</span><span>${escapeHtml(f.path)}</span></div>`;
+          })
+          .join('')}</div>`
+      : `<div class="muted">无文件改动记录</div>`;
+
+    return `
+      <div class="git-detail-meta">
+        <span><strong>Hash:</strong> <code>${escapeHtml(detail.fullHash.slice(0, 12))}</code></span>
+        <span><strong>作者:</strong> ${escapeHtml(detail.author)}</span>
+        <span><strong>时间:</strong> ${escapeHtml(detail.date)}</span>
+        ${detail.summaryStat ? `<span>${escapeHtml(detail.summaryStat)}</span>` : ''}
+      </div>
+      ${detail.body ? `<div class="git-detail-msg">${escapeHtml(detail.subject)}\n\n${escapeHtml(detail.body)}</div>` : ''}
+      ${filesHtml}
+      <div class="git-node-actions">
+        <button type="button" class="btn btn-primary" data-node-action="push" data-hash="${escapeHtml(commitHash)}">推送</button>
+        <button type="button" class="btn btn-soft" data-node-action="branch" data-hash="${escapeHtml(commitHash)}">新建分支</button>
+        <button type="button" class="btn btn-soft" data-node-action="revert" data-hash="${escapeHtml(commitHash)}">回滚</button>
+        <button type="button" class="btn btn-danger" data-node-action="reset" data-hash="${escapeHtml(commitHash)}">重置</button>
+      </div>`;
+  }
+
+  async function ensureCommitDetailLoaded(hash, detailEl) {
+    if (!detailEl) return;
+    if (commitDetailCache.has(hash)) {
+      detailEl.classList.remove('is-loading');
+      detailEl.innerHTML = renderCommitDetailHtml(commitDetailCache.get(hash), hash);
+      bindNodeActionButtons(detailEl);
+      return;
+    }
+    detailEl.classList.add('is-loading');
+    detailEl.innerHTML = `<div class="muted">正在读取变更记录...</div>`;
+    const started = Date.now();
+    try {
+      const detail = await api(`/api/git/commit/${encodeURIComponent(hash)}`);
+      commitDetailCache.set(hash, detail);
+      // 柔和延迟过渡，避免刚展开时瞬间突变跳动
+      const waitMs = Math.max(0, 150 - (Date.now() - started));
+      if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+      detailEl.classList.remove('is-loading');
+      detailEl.innerHTML = renderCommitDetailHtml(detail, hash);
+      detailEl.classList.remove('is-ready');
+      void detailEl.offsetWidth;
+      detailEl.classList.add('is-ready');
+      bindNodeActionButtons(detailEl);
+    } catch (err) {
+      detailEl.classList.remove('is-loading');
+      detailEl.innerHTML = `<div style="color:#ef4444;">读取失败：${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  function bindNodeActionButtons(container) {
+    container.querySelectorAll('[data-node-action]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const action = btn.dataset.nodeAction;
+        const hash = btn.dataset.hash;
+        const selectedRemote = $('git-remote-select')?.value || 'origin';
+        const selectedBranch = state.currentBranch || '';
+        try {
+          if (action === 'push') {
+            if (!confirm(`确认将当前分支（${selectedBranch || 'HEAD'}）推送到 ${selectedRemote}？`)) return;
+            setStatus(`正在推送到 ${selectedRemote}...`);
+            await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote: selectedRemote, branch: selectedBranch, pushTags: true }) });
+            setStatus(`推送成功 (${selectedRemote})`);
+            commitDetailCache.clear();
+            await loadPublishCenter();
+          } else if (action === 'branch') {
+            const name = prompt(`基于提交 ${hash.slice(0, 7)} 创建新分支，请输入分支名：`, `feat/${hash.slice(0, 7)}`);
+            if (!name || !name.trim()) return;
+            await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim(), startPoint: hash }) });
+            setStatus(`已创建并切换到分支 ${name.trim()}`);
+            commitDetailCache.clear();
+            await loadPublishCenter();
+          } else if (action === 'revert') {
+            if (!confirm(`确认安全回滚提交 ${hash.slice(0, 7)}？（将生成一条新的反向提交，不丢失历史）`)) return;
+            await api('/api/git/revert', { method: 'POST', body: JSON.stringify({ hash }) });
+            setStatus(`已安全回滚提交 ${hash.slice(0, 7)}`);
+            commitDetailCache.clear();
+            await loadPublishCenter();
+            await loadPosts(false);
+          } else if (action === 'reset') {
+            if (!confirm(`确认将分支指针软重置到 ${hash.slice(0, 7)}？（之后提交的改动会保留在暂存区）`)) return;
+            await api('/api/git/reset', { method: 'POST', body: JSON.stringify({ hash, mode: 'soft' }) });
+            setStatus(`已软重置到 ${hash.slice(0, 7)}，改动已保留在暂存区`);
+            commitDetailCache.clear();
+            await loadPublishCenter();
+          }
+        } catch (err) {
+          alert(err.message);
+        }
+      });
+    });
+  }
+
+  function renderGitTimeline(history) {
+    const host = $('git-history-list');
+    const countEl = $('git-history-count');
+    if (countEl) countEl.textContent = history.length ? `共 ${history.length} 条提交` : '暂无提交';
+    if (!history.length) {
+      host.innerHTML = `<div class="muted" style="padding:16px;text-align:center;">暂无 Git 提交记录</div>`;
+      return;
+    }
+
+    if (!state.expandedCommitHash || !history.some((c) => c.fullHash === state.expandedCommitHash)) {
+      state.expandedCommitHash = history[0].fullHash;
+    }
+
+    host.innerHTML = history
+      .map((c) => {
+        const isExpanded = c.fullHash === state.expandedCommitHash;
+        return `
+          <div class="git-node ${isExpanded ? 'is-expanded' : ''}" data-commit-node="${escapeHtml(c.fullHash)}">
+            <div class="git-node-rail">
+              <div class="git-node-dot" title="点击展开 / 收起详情"></div>
+            </div>
+            <div class="git-node-card">
+              <div class="git-node-head">
+                <span class="git-node-hash">(${escapeHtml(c.hash)})</span>
+                <span class="git-node-subject">${escapeHtml(c.subject || c.message)}</span>
+                <span class="git-node-refs">${renderRefBadges(c.refs)}</span>
+                <span class="git-node-time" title="${escapeHtml(c.date)}">${escapeHtml(c.relDate || c.date)}</span>
+              </div>
+              <div class="git-node-collapse">
+                <div class="git-node-body">
+                  <div class="git-node-detail" data-detail-for="${escapeHtml(c.fullHash)}"></div>
+                </div>
+              </div>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    host.querySelectorAll('.git-node').forEach((node) => {
+      const hash = node.dataset.commitNode;
+      const detailEl = node.querySelector('.git-node-detail');
+      const toggleNode = () => {
+        const willExpand = !node.classList.contains('is-expanded');
+        host.querySelectorAll('.git-node.is-expanded').forEach((n) => n.classList.remove('is-expanded'));
+        if (willExpand) {
+          node.classList.add('is-expanded');
+          state.expandedCommitHash = hash;
+          ensureCommitDetailLoaded(hash, detailEl);
+        } else {
+          state.expandedCommitHash = null;
+        }
+      };
+      node.querySelector('.git-node-head').addEventListener('click', toggleNode);
+      node.querySelector('.git-node-dot').addEventListener('click', toggleNode);
+      if (node.classList.contains('is-expanded')) {
+        ensureCommitDetailLoaded(hash, detailEl);
+      }
+    });
+
+    // 后台预加载前 3 条提交详情，点击展开零延迟
+    history.slice(1, 4).forEach((c) => {
+      if (!commitDetailCache.has(c.fullHash)) {
+        api(`/api/git/commit/${encodeURIComponent(c.fullHash)}`)
+          .then((d) => commitDetailCache.set(c.fullHash, d))
+          .catch(() => {});
+      }
+    });
+  }
+
   async function loadPublishCenter() {
     const [gitData, deployData] = await Promise.all([refreshGitBadge(), api('/api/deploy/config')]);
     if (gitData) {
+      state.currentBranch = gitData.branch || 'main';
+      state.branchesData = gitData.branches || { current: state.currentBranch, local: [], remote: [] };
       $('git-branch-info').textContent = `当前分支：${gitData.branch} · 最新版本：${gitData.latest?.tag || '--'} · ${gitData.latest?.commit || ''}`;
       if (!$('commit-msg-input').value.trim() && gitData.suggestedMessage) {
         $('commit-msg-input').value = gitData.suggestedMessage;
+      }
+
+      // 分支选择器（本地 + 远程）
+      const bSel = $('git-branch-select');
+      if (bSel) {
+        const localOpts = (state.branchesData.local || [])
+          .map((b) => `<option value="${escapeHtml(b.name)}" ${b.isCurrent ? 'selected' : ''}>${escapeHtml(b.name)}${b.upstream ? ` -> ${escapeHtml(b.upstream)}` : ''}</option>`)
+          .join('');
+        const remoteOpts = (state.branchesData.remote || [])
+          .map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`)
+          .join('');
+        bSel.innerHTML =
+          `<optgroup label="本地分支">${localOpts || '<option value="">无本地分支</option>'}</optgroup>` +
+          (remoteOpts ? `<optgroup label="远程分支">${remoteOpts}</optgroup>` : '');
       }
 
       const files = gitData.files || [];
@@ -946,7 +1359,7 @@
                 </div>`;
             })
             .join('')
-        : `<div class="muted" style="padding:24px;text-align:center;">🎉 工作区非常干净，暂无未提交改动</div>`;
+        : `<div class="muted" style="padding:24px;text-align:center;">工作区非常干净，暂无未提交改动</div>`;
 
       $('git-files-list').querySelectorAll('.git-file-item').forEach((row) => {
         row.addEventListener('click', (e) => {
@@ -975,21 +1388,22 @@
         });
       });
 
-      $('git-history-list').innerHTML = (gitData.history || [])
-        .map((c) => `
-          <div class="history-row">
-            <span class="history-hash">${escapeHtml(c.hash)}</span>
-            <span class="muted">${escapeHtml(c.date)}</span>
-            <span style="flex:1;">${escapeHtml(c.message)}</span>
-            ${c.refs ? `<span class="badge">${escapeHtml(c.refs)}</span>` : ''}
-          </div>`)
-        .join('');
+      renderGitTimeline(gitData.history || []);
     }
 
     if (deployData) {
       $('toggle-vercel-json').checked = Boolean(deployData.hasVercelJson);
       $('toggle-gh-workflow').checked = Boolean(deployData.hasGithubWorkflow);
       $('vercel-import-link').href = deployData.vercelImportUrl || 'https://vercel.com/new';
+      const rSel = $('git-remote-select');
+      if (rSel) {
+        const prev = rSel.value;
+        const remotes = deployData.remotes || [];
+        rSel.innerHTML = remotes.length
+          ? remotes.map((r) => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`).join('')
+          : `<option value="origin">未绑定</option>`;
+        if (prev && remotes.some((r) => r.name === prev)) rSel.value = prev;
+      }
       $('remotes-list').innerHTML = (deployData.remotes || []).length
         ? deployData.remotes
             .map((r) => `
@@ -1008,62 +1422,236 @@
         })
       );
     }
+    syncAllCustomSelects();
   }
 
-  // ---------- AI 写作助手 ----------
+  // ---------- AI 写作对话（独立 Gemini Chat 视图 + 设置同步） ----------
   const AI_PRESETS = {
-    deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-    ollama: { baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b' },
-    custom: { baseUrl: '', model: '' },
+    deepseek: { baseUrl: 'https://api.deepseek.com/v1', models: 'deepseek-chat, deepseek-reasoner' },
+    ollama: { baseUrl: 'http://127.0.0.1:11434/v1', models: 'qwen2.5:7b, deepseek-r1:8b' },
+    custom: { baseUrl: '', models: 'gpt-4o, o3-mini' },
   };
   let serverHasAiKey = false;
+  let aiEnvPath = '';
+  let aiEnvDir = '';
+  let remoteModelsCache = [];
+
+  function getConfiguredModels() {
+    const raw = ($('ai-models-list')?.value || 'deepseek-chat, deepseek-reasoner')
+      .split(/[,，\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return raw.length ? raw : ['deepseek-chat'];
+  }
+
+  function isReasoningModelId(id) {
+    const hit = remoteModelsCache.find((m) => m.id === id);
+    if (hit) return Boolean(hit.reasoning);
+    return /reasoner|r1|o1|o3|o4|thinking|qwq/i.test(id || '');
+  }
+
+  function syncAiModelDropdown() {
+    const sel = $('ai-chat-model');
+    if (!sel) return;
+    const prev = sel.value || localStorage.getItem('hoshino-studio-ai-active-model') || '';
+    const models = getConfiguredModels();
+    sel.innerHTML = models
+      .map((m) => {
+        const label = isReasoningModelId(m) ? `${m} · 思考` : m;
+        return `<option value="${escapeHtml(m)}">${escapeHtml(label)}</option>`;
+      })
+      .join('');
+    if (prev && models.includes(prev)) sel.value = prev;
+    syncCustomSelectLabel(sel);
+  }
+
+  async function fetchAvailableModels(manual = false) {
+    const provider = $('ai-provider')?.value || 'deepseek';
+    const baseUrl = ($('ai-base-url')?.value || 'https://api.deepseek.com/v1').trim();
+    const statusEl = $('ai-models-status');
+    const btn = $('ai-refresh-models-btn');
+    if (btn) btn.disabled = true;
+    if (statusEl && manual) statusEl.textContent = '正在从接口自动读取模型列表...';
+    try {
+      const res = await api(`/api/ai/models?provider=${encodeURIComponent(provider)}&baseUrl=${encodeURIComponent(baseUrl)}`);
+      if (res.ok && Array.isArray(res.models) && res.models.length) {
+        remoteModelsCache = res.models;
+        const ids = res.models.map((m) => m.id);
+        if ($('ai-models-list')) $('ai-models-list').value = ids.join(', ');
+        saveAiConfig();
+        const reasonCount = res.models.filter((m) => m.reasoning).length;
+        if (statusEl) {
+          statusEl.textContent = `已自动读取 ${ids.length} 个可用模型${reasonCount ? `（含 ${reasonCount} 个思考模型）` : ''}`;
+        }
+        if (manual) setStatus(`已自动读取 ${ids.length} 个模型`);
+      } else if (res.needsKey) {
+        if (statusEl) statusEl.textContent = '配置 .env.local 密钥后可自动读取 DeepSeek 模型列表';
+      } else {
+        if (statusEl) statusEl.textContent = '未获取到线上模型，已保留当前列表';
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = manual ? `读取失败：${err.message}` : '使用默认/已保存的模型列表（可点右侧自动读取）';
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function loadAiConfig() {
     try {
       const saved = JSON.parse(localStorage.getItem('hoshino-studio-ai') || '{}');
-      if (saved.provider) $('ai-provider').value = saved.provider;
-      if (saved.baseUrl !== undefined) $('ai-base-url').value = saved.baseUrl;
-      if (saved.model !== undefined) $('ai-model').value = saved.model;
-      // 主动清理旧版本可能残留在 localStorage 中的 apiKey
+      if (saved.provider && $('ai-provider')) $('ai-provider').value = saved.provider;
+      if (saved.baseUrl !== undefined && $('ai-base-url')) $('ai-base-url').value = saved.baseUrl;
+      if (saved.modelsList !== undefined && $('ai-models-list')) $('ai-models-list').value = saved.modelsList;
+      if (saved.effort && $('ai-chat-effort')) $('ai-chat-effort').value = saved.effort;
       if ('apiKey' in saved) {
         delete saved.apiKey;
         localStorage.setItem('hoshino-studio-ai', JSON.stringify(saved));
       }
     } catch {}
+    syncAiModelDropdown();
     syncAiUi();
   }
+
   function saveAiConfig() {
     localStorage.setItem('hoshino-studio-ai', JSON.stringify({
-      provider: $('ai-provider').value,
-      baseUrl: $('ai-base-url').value.trim(),
-      model: $('ai-model').value.trim(),
+      provider: $('ai-provider')?.value || 'deepseek',
+      baseUrl: ($('ai-base-url')?.value || '').trim(),
+      modelsList: ($('ai-models-list')?.value || '').trim(),
+      effort: $('ai-chat-effort')?.value || 'medium',
     }));
+    syncAiModelDropdown();
   }
+
   async function loadAiEnvStatus() {
     try {
       const st = await api('/api/ai/config-status');
       serverHasAiKey = Boolean(st.hasServerKey);
-      $('ai-key-status').textContent = serverHasAiKey
-        ? '🔒 已从本机 .env.local 安全加载（浏览器零留存）'
-        : '⚪ 未配置 .env.local：请复制 .env.example 为 .env.local 并填写 DEEPSEEK_API_KEY 后重启';
-      if (!$('ai-base-url').value.trim() && st.defaultBaseUrl) $('ai-base-url').value = st.defaultBaseUrl;
-      if (!$('ai-model').value.trim() && st.defaultModel) $('ai-model').value = st.defaultModel;
+      aiEnvPath = st.envPath || '';
+      aiEnvDir = st.envDir || '';
+      if ($('ai-key-status')) {
+        $('ai-key-status').textContent = serverHasAiKey
+          ? '已从管理器目录 .env.local 安全加载（仅主进程内存读取）'
+          : '管理器目录尚未配置密钥：请点击右侧生成模板或打开密钥目录';
+      }
+      if ($('ai-base-url') && !$('ai-base-url').value.trim() && st.defaultBaseUrl) {
+        $('ai-base-url').value = st.defaultBaseUrl;
+      }
     } catch {}
   }
+
   function syncAiUi() {
-    const isOllama = $('ai-provider').value === 'ollama';
-    $('ai-key-wrap').classList.toggle('hidden', isOllama);
-    $('ollama-detect-btn').classList.toggle('hidden', !isOllama);
-    $('ollama-status').classList.toggle('hidden', !isOllama);
+    const isOllama = $('ai-provider')?.value === 'ollama';
+    $('ollama-detect-btn')?.classList.toggle('hidden', !isOllama);
+    $('ollama-status-row')?.classList.toggle('hidden', !isOllama);
     if (isOllama) detectOllama();
   }
+
   async function detectOllama() {
-    $('ollama-status').textContent = '检测本地 Ollama...';
+    if ($('ollama-status')) $('ollama-status').textContent = '检测本地 Ollama...';
     try {
       const res = await api(`/api/ai/ollama/status?baseUrl=${encodeURIComponent($('ai-base-url').value)}`);
-      $('ollama-status').textContent = res.online
-        ? `✅ 在线，模型：${res.models.join(', ') || '无'}`
-        : '⚪ 未检测到本地 Ollama（推荐先用 DeepSeek API）';
-    } catch { $('ollama-status').textContent = '⚪ 未检测到本地 Ollama'; }
+      if ($('ollama-status')) {
+        $('ollama-status').textContent = res.online
+          ? `在线，已发现模型：${res.models.join(', ') || '无'}`
+          : '未检测到本地 Ollama 服务';
+      }
+      if (res.online && res.models.length && $('ai-models-list')) {
+        $('ai-models-list').value = res.models.join(', ');
+        saveAiConfig();
+      }
+    } catch {
+      if ($('ollama-status')) $('ollama-status').textContent = '未检测到本地 Ollama 服务';
+    }
+  }
+
+  function syncAiPreviewPane() {
+    const titleEl = $('ai-doc-title');
+    const previewEl = $('ai-preview-content');
+    if (!previewEl) return;
+    if (titleEl) titleEl.textContent = $('title-input')?.value || state.current?.filename || '未打开文章';
+    const md = getEditorValue();
+    const withMath = renderMathInMarkdown(md);
+    previewEl.innerHTML = window.marked ? window.marked.parse(withMath, { breaks: true, gfm: true }) : escapeHtml(md);
+  }
+
+  function setAiQuote(target) {
+    state.lastAiTarget = target;
+    const bar = $('ai-quote-bar');
+    const txt = $('ai-quote-text');
+    if (!bar || !txt) return;
+    if (target && target.text) {
+      txt.textContent = `已引用片段（${target.text.length} 字）：${target.text.slice(0, 56)}${target.text.length > 56 ? '...' : ''}`;
+      bar.classList.remove('hidden');
+    } else {
+      bar.classList.add('hidden');
+    }
+  }
+
+  function renderAiChatStream() {
+    const host = $('ai-chat-stream');
+    if (!host) return;
+    if (!state.chatMessages.length) {
+      host.innerHTML = `
+        <div class="ai-welcome">
+          <h3>AI 写作对话</h3>
+          <p class="muted">左侧可随时划词引用文章片段，支持思考模型与推理强度切换。</p>
+        </div>`;
+      return;
+    }
+    host.innerHTML = state.chatMessages
+      .map((m, idx) => {
+        if (m.role === 'user') {
+          return `<div class="chat-msg is-user"><div class="chat-bubble">${escapeHtml(m.display || m.content)}</div></div>`;
+        }
+        const reasoningHtml = m.reasoning
+          ? `<details class="ai-thinking"><summary>思考过程</summary><div class="ai-thinking-body">${escapeHtml(m.reasoning)}</div></details>`
+          : '';
+        const rendered = window.marked ? window.marked.parse(m.content || '', { breaks: true, gfm: true }) : escapeHtml(m.content || '');
+        const actions = m.loading
+          ? ''
+          : `<div class="chat-actions">
+              <button type="button" class="btn btn-soft" data-chat-insert="${idx}">插入光标</button>
+              ${state.lastAiTarget?.range ? `<button type="button" class="btn btn-soft" data-chat-replace="${idx}">替换选中</button>` : ''}
+              <button type="button" class="btn btn-soft" data-chat-copy="${idx}">复制</button>
+            </div>`;
+        return `
+          <div class="chat-msg is-ai">
+            <div class="chat-bubble">${reasoningHtml}${m.loading ? '<span class="muted">正在思考中...</span>' : rendered}</div>
+            ${actions}
+          </div>`;
+      })
+      .join('');
+
+    host.querySelectorAll('[data-chat-insert]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const msg = state.chatMessages[Number(b.dataset.chatInsert)];
+        if (msg?.content) {
+          insertAtCursor(`\n${msg.content}\n`);
+          setStatus('已插入到写作台光标处');
+        }
+      })
+    );
+    host.querySelectorAll('[data-chat-replace]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const msg = state.chatMessages[Number(b.dataset.chatReplace)];
+        if (msg?.content && state.lastAiTarget?.range) {
+          replaceSourceRange(state.lastAiTarget.range.start, state.lastAiTarget.range.end, msg.content);
+          setAiQuote(null);
+          syncAiPreviewPane();
+          setStatus('已用 AI 回复替换选中原文');
+        }
+      })
+    );
+    host.querySelectorAll('[data-chat-copy]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const msg = state.chatMessages[Number(b.dataset.chatCopy)];
+        if (msg?.content) {
+          await navigator.clipboard.writeText(msg.content);
+          setStatus('已复制到剪贴板');
+        }
+      })
+    );
+    host.scrollTop = host.scrollHeight;
   }
   // ---------- 选中文字悬浮气泡菜单（编辑区 & 预览区通用） ----------
   let activeSelection = null; // { source: 'editor' | 'preview', text, range?: { start, end } }
@@ -1146,82 +1734,865 @@
 
   async function askAi(instruction, options = {}) {
     saveAiConfig();
-    const provider = $('ai-provider').value;
-    const baseUrl = $('ai-base-url').value.trim();
-    const model = $('ai-model').value.trim();
-    if (!baseUrl || !model) return alert('请填写 Base URL 和模型名');
+    const provider = $('ai-provider')?.value || 'deepseek';
+    const baseUrl = ($('ai-base-url')?.value || 'https://api.deepseek.com/v1').trim();
+    const model = ($('ai-chat-model')?.value || getConfiguredModels()[0] || 'deepseek-chat').trim();
+    const reasoningEffort = $('ai-chat-effort')?.value || 'medium';
+    if (!baseUrl || !model) return alert('请先在「设置 → AI 与密钥配置」填写接口地址与模型');
     if (provider !== 'ollama' && !serverHasAiKey) {
-      return alert('请先在当前工作区根目录新建 .env.local 并填入 DEEPSEEK_API_KEY，然后重新加载工作区');
+      if (confirm('当前工作区尚未配置 .env.local 中的 DEEPSEEK_API_KEY，是否前往「设置」页配置？')) {
+        switchView('settings');
+      }
+      return;
     }
 
-    const mode = options.mode || 'chat'; // 'chat' | 'selection' | 'article'
-    const targetText = options.targetText ?? getEditorSelection().trim();
-    const targetRange = options.targetRange ?? (cmEditor && cmEditor.getSelection()
+    const mode = options.mode || 'chat';
+    const targetText = options.targetText ?? state.lastAiTarget?.text ?? getEditorSelection().trim();
+    const targetRange = options.targetRange ?? state.lastAiTarget?.range ?? (cmEditor && cmEditor.getSelection()
       ? { start: cmEditor.indexFromPos(cmEditor.getCursor('from')), end: cmEditor.indexFromPos(cmEditor.getCursor('to')) }
       : null);
 
-    state.lastAiTarget = targetRange ? { range: targetRange, text: targetText } : null;
+    if (targetText) setAiQuote({ text: targetText, range: targetRange });
+
+    if (state.activeView !== 'ai') switchView('ai');
 
     const systemPrompt =
-      '你是 Astro 博客桌面工作台 HoshinoStudio 的内置写作助手。规则：1）如果用户是在自由提问（如询问你是谁、问技术问题、聊想法），请直接自然、简短地回答问题，不要擅自续写或重写整篇博客文章；2）如果用户要求润色/改写/扩写/排版某段文本，请直接输出改写后的结果；3）如需使用博客专属样式，必须使用标准 HTML 标签（如 <div class="note-box">...</div>、<span class="mark-yellow">...</span>、<span class="heimu">...</span>、<div class="quot-box">...</div>），严禁使用 ::: ... ::: 容器语法。';
+      '你是 Astro 博客桌面工作台 HoshinoStudio 的内置写作助手。规则：1）如果用户是在自由提问，请直接自然、简短地回答；2）如果用户要求润色/改写/扩写/排版某段文本，请直接输出改写后的结果；3）如需使用博客专属样式，必须使用标准 HTML 标签（如 <div class="note-box">...</div>、<span class="mark-yellow">...</span>、<span class="heimu">...</span>、<div class="quot-box">...</div>），严禁使用 ::: ... ::: 容器语法。';
 
     let userContent = instruction;
     if (mode === 'selection' && targetText) {
       userContent = `请针对下面这段选中的原文执行要求。\n\n【选中原文】：\n${targetText}\n\n【我的要求】：${instruction}`;
     } else if (mode === 'article') {
       const fullText = getEditorValue();
-      userContent = `当前文章标题：《${$('title-input').value || '未命名'}》\n\n【文章内容】：\n${(targetText || fullText).slice(0, 2500)}\n\n【我的要求】：${instruction}`;
+      userContent = `当前文章标题：《${$('title-input').value || '未命名'}》\n\n【文章内容】：\n${(targetText || fullText).slice(0, 3000)}\n\n【我的要求】：${instruction}`;
     } else if (targetText) {
-      userContent = `【我选中的参考片段】：\n${targetText}\n\n【问题/要求】：${instruction}`;
+      userContent = `【参考片段】：\n${targetText}\n\n【问题/要求】：${instruction}`;
     }
 
-    $('ai-drawer').classList.remove('hidden');
-    $('ai-output').textContent = '🤔 思考中...';
+    const historyForApi = state.chatMessages
+      .filter((m) => !m.loading && m.content)
+      .slice(-8)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    state.chatMessages.push({ role: 'user', display: instruction, content: userContent });
+    const aiPlaceholder = { role: 'assistant', content: '', reasoning: '', loading: true };
+    state.chatMessages.push(aiPlaceholder);
+    renderAiChatStream();
+
     $('ai-send-btn').disabled = true;
-    $('ai-insert-btn').disabled = true;
-    $('ai-replace-btn').disabled = true;
     try {
-      const { reply } = await api('/api/ai/chat', {
+      const { reply, reasoning } = await api('/api/ai/chat', {
         method: 'POST',
         body: JSON.stringify({
           provider,
           baseUrl,
           model,
+          reasoningEffort,
           messages: [
             { role: 'system', content: systemPrompt },
+            ...historyForApi,
             { role: 'user', content: userContent },
           ],
         }),
       });
-      state.lastAiReply = reply;
-      $('ai-output').textContent = reply || '（无返回）';
-      $('ai-insert-btn').disabled = !reply;
-      $('ai-replace-btn').disabled = !(reply && state.lastAiTarget?.range);
+      state.lastAiReply = reply || '';
+      aiPlaceholder.loading = false;
+      aiPlaceholder.content = reply || '（无返回内容）';
+      aiPlaceholder.reasoning = reasoning || '';
+      renderAiChatStream();
     } catch (err) {
-      $('ai-output').textContent = `❌ ${err.message}`;
+      aiPlaceholder.loading = false;
+      aiPlaceholder.content = `请求失败：${err.message}`;
+      renderAiChatStream();
     } finally {
       $('ai-send-btn').disabled = false;
     }
   }
 
+  // ---------- 外观、主题、自定义背景智能取色、材质与字体引擎 ----------
+  const ICON_SVG = {
+    sun: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+    moon: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>',
+    desktop: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></svg>',
+    mobile: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>',
+    // 未固定：斜放空心图钉；已固定：竖直实心高亮图钉
+    pinOff: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4.5l5 5-2 2-1.5-.5-4 4 .5 2-1.5 1.5-3.5-3.5-4.5 4.5 4.5-4.5-3.5-3.5L5.5 10l2 .5 4-4-.5-1.5 2-2z"/></svg>',
+    pinOn: '<svg class="ui-ico" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 5 3 3v2h-4.2v6h-1.6v-6H7v-2l3-3-1-5z"/></svg>',
+  };
+
+  function hexToRgba(hex, alpha) {
+    const clean = hex.replace('#', '');
+    if (clean.length !== 6) return `rgba(59, 130, 246, ${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function applyFlClashColorScheme() {
+    const seedHex = localStorage.getItem('hoshino-studio-accent') || '#3b82f6';
+    const colorStyle = localStorage.getItem('hoshino-studio-color-style') || 'soft';
+    const isDark = document.documentElement.classList.contains('dark');
+    const pureBlack = isDark && localStorage.getItem('hoshino-studio-pure-black') === '1';
+    const isLiquid = (document.documentElement.dataset.material || 'liquid') === 'liquid';
+    const hasBg = document.documentElement.classList.contains('has-custom-bg');
+
+    const clean = seedHex.replace('#', '');
+    const r = clean.length === 6 ? parseInt(clean.slice(0, 2), 16) : 59;
+    const g = clean.length === 6 ? parseInt(clean.slice(2, 4), 16) : 130;
+    const b = clean.length === 6 ? parseInt(clean.slice(4, 6), 16) : 246;
+    const [h, s, l] = rgbToHsl(r, g, b);
+    const hue = Math.round(h * 360);
+
+    // 1. 计算 Primary 强调色（严格对应 FlClash surfaces.md 4 种风格）
+    let primaryHex = seedHex;
+    let onPrimary = '#ffffff';
+    if (colorStyle === 'monochrome') {
+      primaryHex = isDark ? '#e6ebf2' : '#1f2430';
+      onPrimary = isDark ? '#11151d' : '#ffffff';
+    } else if (colorStyle === 'soft') {
+      primaryHex = hslToHex(h, Math.min(0.42, Math.max(0.18, s * 0.65)), isDark ? 0.64 : 0.45);
+    } else {
+      // vivid / tinted: 保留 seed 原色，浅色保证白字可读，深色轻微提亮
+      const clampedL = isDark ? Math.max(0.56, Math.min(0.70, l + 0.08)) : Math.max(0.36, Math.min(0.52, l));
+      primaryHex = hslToHex(h, Math.max(0.22, s), clampedL);
+    }
+
+    // 2. 计算 FlClash 4 层表面色调（chrome / page / card / block / inset）
+    const surfSat = colorStyle === 'tinted' ? (isDark ? 16 : 12) : colorStyle === 'monochrome' ? 0 : (isDark ? 6 : 4);
+    const alphaPage = hasBg ? (isLiquid ? 0.24 : 0.42) : isLiquid ? 0.36 : 0.88;
+    const alphaChrome = hasBg ? (isLiquid ? 0.46 : 0.66) : isLiquid ? 0.50 : 0.88;
+    const alphaCard = hasBg ? (isLiquid ? 0.52 : 0.74) : isLiquid ? 0.56 : 0.94;
+    const alphaBlock = hasBg ? (isLiquid ? 0.44 : 0.64) : isLiquid ? 0.46 : 0.90;
+    const alphaInset = hasBg ? (isLiquid ? 0.48 : 0.68) : isLiquid ? 0.50 : 0.92;
+
+    const root = document.documentElement.style;
+    root.setProperty('--studio-accent', primaryHex);
+    root.setProperty('--studio-on-accent', onPrimary);
+    root.setProperty('--studio-accent-soft', hexToRgba(primaryHex, isDark ? 0.18 : 0.13));
+
+    if (!isDark) {
+      // FlClash light: page tone 94, card tone 98 (paper, not glaring #fff), chrome tone 90, block tone 94, inset tone 90
+      root.setProperty('--fl-page', `hsla(${hue}, ${surfSat}%, 94%, ${alphaPage})`);
+      root.setProperty('--fl-chrome', `hsla(${hue}, ${surfSat}%, 90.5%, ${alphaChrome})`);
+      root.setProperty('--fl-card', `hsla(${hue}, ${Math.max(0, surfSat - 3)}%, 98%, ${alphaCard})`);
+      root.setProperty('--fl-block', `hsla(${hue}, ${surfSat}%, 93.5%, ${alphaBlock})`);
+      root.setProperty('--fl-inset', `hsla(${hue}, ${surfSat}%, 89%, ${alphaInset})`);
+    } else if (pureBlack) {
+      // Pure Black OLED Dark Mode
+      root.setProperty('--fl-page', `rgba(0, 0, 0, ${hasBg ? 0.56 : 0.96})`);
+      root.setProperty('--fl-chrome', `rgba(10, 12, 16, ${alphaChrome})`);
+      root.setProperty('--fl-card', `rgba(20, 23, 30, ${alphaCard})`);
+      root.setProperty('--fl-block', `rgba(30, 35, 45, ${alphaBlock})`);
+      root.setProperty('--fl-inset', `rgba(42, 48, 60, ${alphaInset})`);
+    } else {
+      // FlClash dark: page tone 6, chrome tone 10, card tone 15, block tone 21, inset tone 27
+      root.setProperty('--fl-page', `hsla(${hue}, ${surfSat}%, 7%, ${alphaPage})`);
+      root.setProperty('--fl-chrome', `hsla(${hue}, ${surfSat}%, 10.5%, ${alphaChrome})`);
+      root.setProperty('--fl-card', `hsla(${hue}, ${surfSat}%, 15%, ${alphaCard})`);
+      root.setProperty('--fl-block', `hsla(${hue}, ${surfSat}%, 20.5%, ${alphaBlock})`);
+      root.setProperty('--fl-inset', `hsla(${hue}, ${surfSat}%, 26%, ${alphaInset})`);
+    }
+
+    document.querySelectorAll('#accent-swatches .swatch-btn').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.accent.toLowerCase() === seedHex.toLowerCase());
+    });
+    document.querySelectorAll('[data-color-style]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.colorStyle === colorStyle);
+    });
+    if ($('setting-pure-black')) $('setting-pure-black').checked = localStorage.getItem('hoshino-studio-pure-black') === '1';
+  }
+
+  function applyAccentColor(hex) {
+    if (!hex) return;
+    localStorage.setItem('hoshino-studio-accent', hex);
+    applyFlClashColorScheme();
+  }
+
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h, s, l];
+  }
+
+  function hslToHex(h, s, l) {
+    const hue2rgb = (p, q, t) => {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const r = Math.round(hue2rgb(p, q, h + 1 / 3) * 255);
+    const g = Math.round(hue2rgb(p, q, h) * 255);
+    const b = Math.round(hue2rgb(p, q, h - 1 / 3) * 255);
+    return '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  function extractContrastAccentFromImage(dataUrl) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const cv = document.createElement('canvas');
+        cv.width = 32;
+        cv.height = 32;
+        const ctx = cv.getContext('2d');
+        ctx.drawImage(img, 0, 0, 32, 32);
+        const data = ctx.getImageData(0, 0, 32, 32).data;
+        let rSum = 0, gSum = 0, bSum = 0, weightSum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          const [, s, l] = rgbToHsl(r, g, b);
+          const w = (s > 0.12 && l > 0.12 && l < 0.9) ? (0.4 + s * 2) : 0.1;
+          rSum += r * w; gSum += g * w; bSum += b * w; weightSum += w;
+        }
+        const avgR = rSum / Math.max(1, weightSum);
+        const avgG = gSum / Math.max(1, weightSum);
+        const avgB = bSum / Math.max(1, weightSum);
+        const [h, s] = rgbToHsl(avgR, avgG, avgB);
+        const isDark = document.documentElement.classList.contains('dark');
+        // 钳制饱和度与亮度，确保浅/深色模式下按钮和文字永远清晰可读
+        const safeS = Math.min(0.66, Math.max(0.38, s));
+        const safeL = isDark ? 0.62 : 0.44;
+        resolve(hslToHex(h, safeS, safeL));
+      };
+      img.onerror = () => resolve('#3b82f6');
+      img.src = dataUrl;
+    });
+  }
+
+  function applyBgOpacity(percent) {
+    const clamped = Math.min(90, Math.max(20, Number(percent) || 75));
+    document.documentElement.style.setProperty('--bg-opacity', String(clamped / 100));
+    localStorage.setItem('hoshino-studio-bg-opacity', String(clamped));
+    if ($('setting-bg-opacity')) $('setting-bg-opacity').value = String(clamped);
+    if ($('bg-opacity-badge')) $('bg-opacity-badge').textContent = `${clamped}%`;
+  }
+
+  function applyCustomBackground(dataUrl) {
+    const layer = $('custom-bg-layer');
+    const miniBg = $('mini-bg-layer');
+    if (!layer) return;
+    if (dataUrl) {
+      layer.style.backgroundImage = `url("${dataUrl}")`;
+      layer.classList.add('has-bg');
+      if (miniBg) { miniBg.style.backgroundImage = `url("${dataUrl}")`; miniBg.classList.add('has-bg'); }
+      document.documentElement.classList.add('has-custom-bg');
+      $('setting-bg-opacity-row')?.classList.remove('hidden');
+      if ($('setting-bg-status')) $('setting-bg-status').textContent = '已启用自定义背景（清晰背景 + 部件独立磨砂与阴影）';
+    } else {
+      layer.style.backgroundImage = '';
+      layer.classList.remove('has-bg');
+      if (miniBg) { miniBg.style.backgroundImage = ''; miniBg.classList.remove('has-bg'); }
+      document.documentElement.classList.remove('has-custom-bg');
+      $('setting-bg-opacity-row')?.classList.add('hidden');
+      if ($('setting-bg-status')) $('setting-bg-status').textContent = '使用 FlClash 阶层表面背景';
+    }
+    applyFlClashColorScheme();
+  }
+
+  // FlClash ThemeTextScaleItem：拖动时仅预览 Aa 盒子，松手再应用到全站（彻底消灭跳动！）
+  function previewFontScale(percent) {
+    const clamped = Math.min(125, Math.max(85, Number(percent) || 100));
+    if ($('font-scale-preview')) {
+      $('font-scale-preview').style.setProperty('--preview-scale', String(clamped / 100));
+    }
+    if ($('font-scale-badge')) $('font-scale-badge').textContent = `${clamped}%`;
+    $('font-scale-reset')?.classList.toggle('hidden', clamped === 100);
+  }
+
+  function applyFontScale(percent) {
+    const clamped = Math.min(125, Math.max(85, Number(percent) || 100));
+    document.documentElement.style.setProperty('--text-scale', String(clamped / 100));
+    localStorage.setItem('hoshino-studio-font-scale', String(clamped));
+    if ($('setting-font-scale')) $('setting-font-scale').value = String(clamped);
+    previewFontScale(clamped);
+    if (cmEditor) setTimeout(() => cmEditor.refresh(), 30);
+  }
+
+  function applyFontPreferences() {
+    let prefs = {};
+    try { prefs = JSON.parse(localStorage.getItem('hoshino-studio-fonts') || '{}'); } catch {}
+    const gEn = prefs.globalEn || '"Google Sans", "Segoe UI"';
+    const gZh = prefs.globalZh || '"PingFang SC", "Hiragino Sans GB", "MiSans", "Microsoft YaHei UI"';
+    const uiEn = prefs.uiEn || gEn;
+    const uiZh = prefs.uiZh || gZh;
+    const pvEn = prefs.pvEn || gEn;
+    const pvZh = prefs.pvZh || gZh;
+    const edEn = prefs.edEn || '"JetBrains Mono", "Cascadia Code", "Consolas"';
+    const edZh = prefs.edZh || gZh;
+
+    document.documentElement.style.setProperty('--font-ui', `${uiEn}, ${uiZh}, sans-serif`);
+    document.documentElement.style.setProperty('--font-preview', `${pvEn}, ${pvZh}, sans-serif`);
+    document.documentElement.style.setProperty('--font-editor', `${edEn}, ${edZh}, monospace`);
+
+    if ($('font-global-en')) $('font-global-en').value = prefs.globalEn || '';
+    if ($('font-global-zh')) $('font-global-zh').value = prefs.globalZh || '';
+    if ($('font-ui-en')) $('font-ui-en').value = prefs.uiEn || '';
+    if ($('font-ui-zh')) $('font-ui-zh').value = prefs.uiZh || '';
+    if ($('font-preview-en')) $('font-preview-en').value = prefs.pvEn || '';
+    if ($('font-preview-zh')) $('font-preview-zh').value = prefs.pvZh || '';
+    if ($('font-editor-en')) $('font-editor-en').value = prefs.edEn || '';
+    if ($('font-editor-zh')) $('font-editor-zh').value = prefs.edZh || '';
+    syncAllCustomSelects();
+  }
+
+  function saveFontPreferences() {
+    const prefs = {
+      globalEn: $('font-global-en')?.value || '',
+      globalZh: $('font-global-zh')?.value || '',
+      uiEn: $('font-ui-en')?.value || '',
+      uiZh: $('font-ui-zh')?.value || '',
+      pvEn: $('font-preview-en')?.value || '',
+      pvZh: $('font-preview-zh')?.value || '',
+      edEn: $('font-editor-en')?.value || '',
+      edZh: $('font-editor-zh')?.value || '',
+    };
+    localStorage.setItem('hoshino-studio-fonts', JSON.stringify(prefs));
+    applyFontPreferences();
+  }
+
+  // ---------- FlClash 风格自定义玻璃下拉菜单（全局替换原生蓝底 Select） ----------
+  const customSelectRegistry = new Map();
+
+  function syncCustomSelectLabel(selectEl) {
+    const entry = customSelectRegistry.get(selectEl);
+    if (!entry) return;
+    const opt = selectEl.options[selectEl.selectedIndex];
+    entry.labelEl.textContent = opt ? opt.textContent : '请选择';
+  }
+
+  function syncAllCustomSelects() {
+    customSelectRegistry.forEach((_, sel) => syncCustomSelectLabel(sel));
+  }
+
+  function enhanceSelectElement(selectEl) {
+    if (!selectEl || customSelectRegistry.has(selectEl)) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'cselect-wrap';
+    if (selectEl.style.minWidth) wrap.style.minWidth = selectEl.style.minWidth;
+    if (selectEl.classList.contains('sort-select')) wrap.style.flex = '1';
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'cselect-trigger';
+    trigger.innerHTML = `<span class="cselect-label"></span><svg class="cselect-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+
+    selectEl.parentNode.insertBefore(wrap, selectEl);
+    wrap.appendChild(selectEl);
+    wrap.appendChild(trigger);
+    selectEl.classList.add('cselect-native');
+
+    const labelEl = trigger.querySelector('.cselect-label');
+    customSelectRegistry.set(selectEl, { wrap, trigger, labelEl });
+    syncCustomSelectLabel(selectEl);
+
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const alreadyOpen = trigger.classList.contains('is-open');
+      closeFloatingMenu();
+      if (alreadyOpen) return;
+
+      trigger.classList.add('is-open');
+      const rect = trigger.getBoundingClientRect();
+      const menu = document.createElement('div');
+      menu.className = 'floating-menu';
+      menu.style.minWidth = `${Math.max(rect.width, 130)}px`;
+      menu.style.maxHeight = '280px';
+      menu.style.overflowY = 'auto';
+
+      const appendOption = (opt) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = `floating-menu-item ${opt.value === selectEl.value ? 'is-selected' : ''}`;
+        item.innerHTML = `<span>${escapeHtml(opt.textContent)}</span>${opt.value === selectEl.value ? '<span>✓</span>' : ''}`;
+        item.addEventListener('click', () => {
+          selectEl.value = opt.value;
+          syncCustomSelectLabel(selectEl);
+          closeFloatingMenu();
+          selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        menu.appendChild(item);
+      };
+
+      Array.from(selectEl.children).forEach((child) => {
+        if (child.tagName === 'OPTGROUP') {
+          const grp = document.createElement('div');
+          grp.className = 'cselect-group-label';
+          grp.textContent = child.label;
+          menu.appendChild(grp);
+          Array.from(child.children).forEach(appendOption);
+        } else if (child.tagName === 'OPTION') {
+          appendOption(child);
+        }
+      });
+
+      document.body.appendChild(menu);
+      const mh = menu.offsetHeight || 160;
+      const mw = menu.offsetWidth || rect.width;
+      menu.style.left = `${Math.min(window.innerWidth - mw - 10, Math.max(10, rect.left))}px`;
+      menu.style.top = `${rect.bottom + mh + 10 > window.innerHeight ? Math.max(10, rect.top - mh - 6) : rect.bottom + 6}px`;
+      activeFloatingMenu = menu;
+    });
+
+    selectEl.addEventListener('change', () => syncCustomSelectLabel(selectEl));
+  }
+
+  function enhanceAllSelects() {
+    document.querySelectorAll('select').forEach(enhanceSelectElement);
+  }
+
+  // ---------- Apple 液态玻璃鼠标靠近反光追踪（仅限顶层卡片，极致流畅） ----------
+  function initLiquidGlassSheen() {
+    let rafId = 0;
+    let lastEvent = null;
+    document.addEventListener('pointermove', (e) => {
+      if (document.documentElement.dataset.material !== 'liquid') return;
+      lastEvent = e;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const target = lastEvent?.target?.closest?.('.card, .settings-group');
+        if (!target) return;
+        const r = target.getBoundingClientRect();
+        target.style.setProperty('--mx', `${Math.round(lastEvent.clientX - r.left)}px`);
+        target.style.setProperty('--my', `${Math.round(lastEvent.clientY - r.top)}px`);
+      });
+    }, { passive: true });
+  }
+
+  // ---------- FlClash 风格深灰圆角胶囊 Tooltip ----------
+  function initCustomTooltips() {
+    const tipEl = document.createElement('div');
+    tipEl.className = 'fl-tooltip';
+    document.body.appendChild(tipEl);
+    let showTimer = null;
+    let currentHost = null;
+
+    const hideTip = () => {
+      clearTimeout(showTimer);
+      currentHost = null;
+      tipEl.classList.remove('is-visible');
+    };
+
+    document.addEventListener('mouseover', (e) => {
+      const host = e.target?.closest?.('[data-tip]');
+      if (!host) return;
+      const text = host.getAttribute('data-tip');
+      if (!text) return;
+      if (host === currentHost) return;
+      currentHost = host;
+      clearTimeout(showTimer);
+      showTimer = setTimeout(() => {
+        if (currentHost !== host || !document.body.contains(host)) return;
+        tipEl.textContent = host.getAttribute('data-tip') || '';
+        const rect = host.getBoundingClientRect();
+        tipEl.style.left = '0px';
+        tipEl.style.top = '0px';
+        const tw = tipEl.offsetWidth || 64;
+        const th = tipEl.offsetHeight || 28;
+        const left = Math.min(window.innerWidth - tw - 8, Math.max(8, rect.left + rect.width / 2 - tw / 2));
+        const top = rect.bottom + th + 10 > window.innerHeight ? rect.top - th - 6 : rect.bottom + 6;
+        tipEl.style.left = `${Math.round(left)}px`;
+        tipEl.style.top = `${Math.round(top)}px`;
+        tipEl.classList.add('is-visible');
+      }, 220);
+    });
+
+    document.addEventListener('mouseout', (e) => {
+      if (currentHost && !currentHost.contains(e.relatedTarget)) hideTip();
+    });
+    document.addEventListener('mousedown', hideTip);
+    window.addEventListener('scroll', hideTip, true);
+  }
+
+  // ---------- 顶栏全局工作区下拉管理菜单（图标操作 + 状态小圆点） ----------
+  async function openWorkspaceDropdown(anchorEl) {
+    const alreadyOpen = activeFloatingMenu?.classList.contains('ws-dropdown-menu');
+    closeFloatingMenu();
+    if (alreadyOpen) return;
+
+    try {
+      const data = await api('/api/workspaces');
+      state.workspaces = data.workspaces || [];
+      state.activeWorkspaceId = data.activeWorkspaceId || '';
+    } catch {}
+
+    const rect = anchorEl.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'floating-menu ws-dropdown-menu';
+
+    const rowsHtml = state.workspaces.length
+      ? state.workspaces
+          .map((w) => {
+            const isActive = w.id === state.activeWorkspaceId;
+            const dotCls = w.valid ? '' : 'is-warn';
+            const dotTip = w.valid ? '有效 Astro 博客工作区' : '普通目录（未检测到 Astro 博客结构）';
+            return `
+              <div class="ws-drop-row ${isActive ? 'is-active' : ''}" data-ws-drop-pick="${escapeHtml(w.id)}">
+                <div class="ws-drop-main">
+                  <span class="ws-status-dot ${dotCls}" data-tip="${dotTip}"></span>
+                  <div class="ws-drop-text">
+                    <span class="ws-drop-name">${escapeHtml(w.name)}</span>
+                    <span class="ws-drop-path">${escapeHtml(w.dir)}</span>
+                  </div>
+                </div>
+                <div class="ws-drop-icons">
+                  <button type="button" class="ws-drop-ico-btn" data-ws-drop-rename="${escapeHtml(w.id)}" data-tip="重命名">
+                    <svg class="ui-ico" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </button>
+                  <button type="button" class="ws-drop-ico-btn" data-ws-drop-open="${escapeHtml(w.dir)}" data-tip="打开目录">
+                    <svg class="ui-ico" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+                  </button>
+                  <button type="button" class="ws-drop-ico-btn is-danger" data-ws-drop-remove="${escapeHtml(w.id)}" data-tip="从列表移除">
+                    <svg class="ui-ico" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                  </button>
+                </div>
+              </div>`;
+          })
+          .join('')
+      : `<div class="muted" style="padding:10px;text-align:center;">暂无已保存的工作区</div>`;
+
+    menu.innerHTML = `
+      <div class="ws-drop-header">工作区列表</div>
+      ${rowsHtml}
+      <div class="ws-drop-divider"></div>
+      <button type="button" class="floating-menu-item" id="ws-drop-add-btn">
+        <span style="display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--studio-accent);">
+          <svg class="ui-ico" style="width:15px;height:15px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          添加新工作区
+        </span>
+      </button>`;
+
+    document.body.appendChild(menu);
+    menu.style.left = `${Math.min(window.innerWidth - menu.offsetWidth - 10, Math.max(10, rect.left))}px`;
+    menu.style.top = `${rect.bottom + 6}px`;
+    activeFloatingMenu = menu;
+
+    menu.querySelectorAll('[data-ws-drop-pick]').forEach((row) => {
+      row.addEventListener('click', async (e) => {
+        if (e.target.closest('button')) return;
+        const id = row.dataset.wsDropPick;
+        closeFloatingMenu();
+        if (id === state.activeWorkspaceId) return;
+        if (state.dirty && !confirm('当前文章有未保存改动，确定切换工作区吗？')) return;
+        await api('/api/workspaces/activate', { method: 'POST', body: JSON.stringify({ id }) });
+        state.current = null;
+        state.dirty = false;
+        commitDetailCache.clear();
+        const link = document.querySelector('link[href^="/api/blog-styles.css"]');
+        if (link) link.href = `/api/blog-styles.css?t=${Date.now()}`;
+        await loadWorkbenchData();
+        if (state.activeView === 'settings') await renderSettingsWorkspaces();
+      });
+    });
+
+    menu.querySelectorAll('[data-ws-drop-rename]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.wsDropRename;
+        const target = state.workspaces.find((w) => w.id === id);
+        closeFloatingMenu();
+        const name = prompt('请输入新的工作区名称：', target?.name || '');
+        if (!name || !name.trim()) return;
+        await api('/api/workspaces/rename', { method: 'POST', body: JSON.stringify({ id, name: name.trim() }) });
+        const meta = await api('/api/meta');
+        if ($('workspace-name')) $('workspace-name').textContent = meta.workspaceName || '选择工作区';
+        if (state.activeView === 'settings') await renderSettingsWorkspaces();
+      });
+    });
+
+    menu.querySelectorAll('[data-ws-drop-open]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.hoshinoDesktop?.openPath?.(btn.dataset.wsDropOpen);
+        closeFloatingMenu();
+      });
+    });
+
+    menu.querySelectorAll('[data-ws-drop-remove]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.wsDropRemove;
+        closeFloatingMenu();
+        if (!confirm('仅从列表中移除该工作区，不会删除磁盘文件，确认继续？')) return;
+        await api(`/api/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        state.current = null;
+        await loadWorkbenchData();
+        if (state.activeView === 'settings') await renderSettingsWorkspaces();
+      });
+    });
+
+    menu.querySelector('#ws-drop-add-btn')?.addEventListener('click', async () => {
+      closeFloatingMenu();
+      if (state.dirty && !confirm('当前文章有未保存改动，确定添加并切换工作区吗？')) return;
+      const picked = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : prompt('请输入本地博客目录路径：');
+      if (!picked) return;
+      await api('/api/workspace', { method: 'POST', body: JSON.stringify({ dir: picked }) });
+      state.current = null;
+      state.dirty = false;
+      commitDetailCache.clear();
+      const link = document.querySelector('link[href^="/api/blog-styles.css"]');
+      if (link) link.href = `/api/blog-styles.css?t=${Date.now()}`;
+      await loadWorkbenchData();
+      if (state.activeView === 'settings') await renderSettingsWorkspaces();
+      setStatus(`已切换工作区：${picked}`);
+    });
+  }
+
+  function syncThemeIcons() {
+    const isDark = document.documentElement.classList.contains('dark');
+    if ($('theme-btn')) $('theme-btn').innerHTML = isDark ? ICON_SVG.sun : ICON_SVG.moon;
+    document.querySelectorAll('[data-set-theme]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.setTheme === (isDark ? 'dark' : 'light'));
+    });
+    const mat = document.documentElement.dataset.material || 'liquid';
+    document.querySelectorAll('[data-set-material]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.setMaterial === mat);
+    });
+    applyFlClashColorScheme();
+  }
+
+  function syncPinButton(isPinned) {
+    const btn = $('win-pin-btn');
+    if (!btn) return;
+    btn.classList.toggle('is-pinned', Boolean(isPinned));
+    btn.innerHTML = isPinned ? ICON_SVG.pinOn : ICON_SVG.pinOff;
+    btn.setAttribute('data-tip', isPinned ? '取消置顶' : '窗口置顶');
+  }
+
+  function setEditorMode(mode) {
+    const split = $('editor-split');
+    if (!split) return;
+    split.classList.remove('mode-code', 'mode-split', 'mode-preview');
+    split.classList.add(`mode-${mode}`);
+    document.querySelectorAll('[data-editor-mode]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.editorMode === mode);
+    });
+    localStorage.setItem('hoshino-studio-editor-mode', mode);
+    if (cmEditor) setTimeout(() => cmEditor.refresh(), 20);
+  }
+
+  function initSplitResizer() {
+    const resizer = $('editor-resizer');
+    const split = $('editor-split');
+    const leftPane = $('editor-pane');
+    if (!resizer || !split || !leftPane) return;
+
+    const savedPct = Number(localStorage.getItem('hoshino-studio-split-pct'));
+    if (savedPct >= 22 && savedPct <= 78) {
+      leftPane.style.flex = `0 0 ${savedPct}%`;
+    }
+
+    let dragging = false;
+    resizer.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      dragging = true;
+      resizer.classList.add('is-dragging');
+      document.body.style.cursor = 'col-resize';
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const rect = split.getBoundingClientRect();
+      const pct = Math.min(78, Math.max(22, ((e.clientX - rect.left) / rect.width) * 100));
+      leftPane.style.flex = `0 0 ${pct.toFixed(2)}%`;
+    });
+    window.addEventListener('mouseup', () => {
+      if (!dragging) return;
+      dragging = false;
+      resizer.classList.remove('is-dragging');
+      document.body.style.cursor = '';
+      const rect = split.getBoundingClientRect();
+      const leftRect = leftPane.getBoundingClientRect();
+      const pct = Math.min(78, Math.max(22, (leftRect.width / rect.width) * 100));
+      localStorage.setItem('hoshino-studio-split-pct', pct.toFixed(1));
+      if (cmEditor) cmEditor.refresh();
+    });
+  }
+
+  async function renderSettingsWorkspaces() {
+    const host = $('settings-ws-list');
+    if (!host) return;
+    try {
+      const data = await api('/api/workspaces');
+      state.workspaces = data.workspaces || [];
+      state.activeWorkspaceId = data.activeWorkspaceId || '';
+    } catch {}
+    if (!state.workspaces.length) {
+      host.innerHTML = `<div class="settings-row"><span class="muted">尚未添加工作区，请点击下方按钮添加本地博客目录</span></div>`;
+      return;
+    }
+    host.innerHTML = state.workspaces
+      .map((w) => {
+        const isActive = w.id === state.activeWorkspaceId;
+        return `
+          <div class="ws-item">
+            <div class="ws-item-info">
+              <div class="ws-item-name">
+                <span>${escapeHtml(w.name)}</span>
+                ${isActive ? '<span class="pill pill-pub">当前启用</span>' : ''}
+              </div>
+              <div class="ws-item-dir" title="${escapeHtml(w.dir)}">${escapeHtml(w.dir)}</div>
+            </div>
+            <div class="ws-item-actions">
+              ${isActive ? '' : `<button type="button" class="btn btn-primary" data-ws-activate="${escapeHtml(w.id)}">启用</button>`}
+              <button type="button" class="btn btn-soft" data-ws-rename="${escapeHtml(w.id)}">重命名</button>
+              <button type="button" class="btn btn-soft" data-ws-open="${escapeHtml(w.dir)}">打开目录</button>
+              <button type="button" class="btn btn-danger" data-ws-remove="${escapeHtml(w.id)}">移除</button>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    host.querySelectorAll('[data-ws-activate]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (state.dirty && !confirm('当前文章有未保存改动，确定切换工作区吗？')) return;
+        await api('/api/workspaces/activate', { method: 'POST', body: JSON.stringify({ id: b.dataset.wsActivate }) });
+        state.current = null;
+        state.dirty = false;
+        commitDetailCache.clear();
+        const link = document.querySelector('link[href^="/api/blog-styles.css"]');
+        if (link) link.href = `/api/blog-styles.css?t=${Date.now()}`;
+        await loadWorkbenchData();
+        await renderSettingsWorkspaces();
+      })
+    );
+    host.querySelectorAll('[data-ws-rename]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const target = state.workspaces.find((w) => w.id === b.dataset.wsRename);
+        const name = prompt('请输入新的工作区名称：', target?.name || '');
+        if (!name || !name.trim()) return;
+        await api('/api/workspaces/rename', { method: 'POST', body: JSON.stringify({ id: b.dataset.wsRename, name: name.trim() }) });
+        await renderSettingsWorkspaces();
+        const meta = await api('/api/meta');
+        if ($('workspace-name')) $('workspace-name').textContent = meta.workspaceName || '选择工作区';
+      })
+    );
+    host.querySelectorAll('[data-ws-open]').forEach((b) =>
+      b.addEventListener('click', () => window.hoshinoDesktop?.openPath?.(b.dataset.wsOpen))
+    );
+    host.querySelectorAll('[data-ws-remove]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('仅从列表中移除该工作区，不会删除磁盘文件，确认继续？')) return;
+        await api(`/api/workspaces/${encodeURIComponent(b.dataset.wsRemove)}`, { method: 'DELETE' });
+        await loadWorkbenchData();
+        await renderSettingsWorkspaces();
+      })
+    );
+  }
+
+  async function renderSettingsView() {
+    if ($('setting-lang') && window.hoshinoI18n) $('setting-lang').value = window.hoshinoI18n.getLang();
+    syncThemeIcons();
+    applyFontPreferences();
+    await Promise.all([renderSettingsWorkspaces(), loadAiEnvStatus()]);
+  }
+
   // ---------- 绑定事件 ----------
   function bindEvents() {
     document.querySelectorAll('.rail-btn').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
+    $('rail-toggle-btn')?.addEventListener('click', () => {
+      const rail = $('nav-rail');
+      rail.classList.remove('is-hover-open');
+      const collapsed = rail.classList.toggle('is-collapsed');
+      localStorage.setItem('hoshino-studio-rail-collapsed', collapsed ? '1' : '0');
+      $('rail-toggle-btn').setAttribute('data-tip', collapsed ? '展开' : '收起');
+      setTimeout(updateRailIndicator, 280);
+    });
+
+    // 导航栏折叠时鼠标悬停平滑短暂展开，离开平滑收回
+    let railHoverTimer = null;
+    $('nav-rail')?.addEventListener('mouseenter', () => {
+      const rail = $('nav-rail');
+      if (!rail.classList.contains('is-collapsed')) return;
+      clearTimeout(railHoverTimer);
+      railHoverTimer = setTimeout(() => {
+        if (rail.classList.contains('is-collapsed')) rail.classList.add('is-hover-open');
+      }, 150);
+    });
+    $('nav-rail')?.addEventListener('mouseleave', () => {
+      const rail = $('nav-rail');
+      clearTimeout(railHoverTimer);
+      railHoverTimer = setTimeout(() => {
+        rail.classList.remove('is-hover-open');
+      }, 220);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.floating-menu') && !e.target.closest('.cselect-trigger') && !e.target.closest('.split-open-caret') && !e.target.closest('#workspace-pick-btn')) {
+        closeFloatingMenu();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeFloatingMenu();
+    });
+    window.addEventListener('resize', updateRailIndicator);
+
+    // 自绘悬浮窗口控制按钮
+    $('win-min-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowMinimize?.());
+    $('win-max-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowMaximizeToggle?.());
+    $('win-close-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowClose?.());
+    $('win-pin-btn')?.addEventListener('click', async () => {
+      const next = !$('win-pin-btn').classList.contains('is-pinned');
+      const pinned = window.hoshinoDesktop?.setAlwaysOnTop
+        ? await window.hoshinoDesktop.setAlwaysOnTop(next)
+        : next;
+      syncPinButton(pinned);
+    });
+    window.hoshinoDesktop?.onWindowStateChanged?.((st) => {
+      syncPinButton(st.alwaysOnTop);
+    });
+
     $('toggle-meta-btn').addEventListener('click', () => $('meta-panel').classList.toggle('hidden'));
-    $('toggle-ai-btn').addEventListener('click', () => $('ai-drawer').classList.toggle('hidden'));
-    $('close-ai-btn').addEventListener('click', () => $('ai-drawer').classList.add('hidden'));
     $('open-cover-picker').addEventListener('click', openCoverPicker);
     $('close-cover-modal').addEventListener('click', () => $('cover-modal').classList.add('hidden'));
 
+    // 三态编辑器视图切换
+    document.querySelectorAll('[data-editor-mode]').forEach((b) => {
+      b.addEventListener('click', () => setEditorMode(b.dataset.editorMode));
+    });
+
     $('preview-mode-btn').addEventListener('click', () => {
       const m = $('preview-wrapper').classList.toggle('mobile-view');
-      $('preview-mode-btn').textContent = m ? '📱' : '💻';
+      $('preview-mode-btn').innerHTML = m ? ICON_SVG.mobile : ICON_SVG.desktop;
     });
     $('theme-btn').addEventListener('click', () => {
       const isDark = document.documentElement.classList.toggle('dark');
       localStorage.setItem('hoshino-studio-theme', isDark ? 'dark' : 'light');
-      $('theme-btn').textContent = isDark ? '☀️' : '🌙';
+      syncThemeIcons();
     });
+
+    // 排序同步（写作台侧边栏 & 文章总览）
+    const applySortChange = (by, desc) => {
+      state.sortBy = by;
+      state.sortDesc = desc;
+      localStorage.setItem('hoshino-studio-sort-by', by);
+      localStorage.setItem('hoshino-studio-sort-dir', desc ? 'desc' : 'asc');
+      if ($('editor-post-sort')) $('editor-post-sort').value = by;
+      if ($('dash-post-sort')) $('dash-post-sort').value = by;
+      if ($('editor-sort-dir')) $('editor-sort-dir').textContent = desc ? '↓' : '↑';
+      if ($('dash-sort-dir')) $('dash-sort-dir').textContent = desc ? '↓' : '↑';
+      syncAllCustomSelects();
+      renderEditorPostList(true);
+      if (state.activeView === 'posts') renderPostsDashboard();
+    };
+    $('editor-post-sort')?.addEventListener('change', (e) => applySortChange(e.target.value, state.sortDesc));
+    $('dash-post-sort')?.addEventListener('change', (e) => applySortChange(e.target.value, state.sortDesc));
+    $('editor-sort-dir')?.addEventListener('click', () => applySortChange(state.sortBy, !state.sortDesc));
+    $('dash-sort-dir')?.addEventListener('click', () => applySortChange(state.sortBy, !state.sortDesc));
 
     $('new-post-btn').addEventListener('click', createNewPost);
     $('dash-new-post-btn').addEventListener('click', createNewPost);
@@ -1277,10 +2648,10 @@
         else if (action === 'ai' && activeSelection) {
           const selCopy = { ...activeSelection };
           if (arg === 'ask') {
-            $('ai-drawer').classList.remove('hidden');
-            $('ai-prompt').focus();
-            state.lastAiTarget = selCopy.range ? { range: selCopy.range, text: selCopy.text } : null;
-            setStatus(`已锁定选中片段（${selCopy.text.length} 字），请在右侧输入问题`);
+            setAiQuote({ range: selCopy.range, text: selCopy.text });
+            switchView('ai');
+            $('ai-prompt')?.focus();
+            setStatus(`已引用选中片段（${selCopy.text.length} 字）`);
             return;
           }
           const promptMap = {
@@ -1293,18 +2664,10 @@
       });
     }
 
-    // 切换本地工作区按钮
-    $('workspace-pick-btn')?.addEventListener('click', async () => {
-      if (state.dirty && !confirm('当前文章有未保存改动，确定切换工作区吗？')) return;
-      const picked = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : prompt('请输入本地博客目录路径：');
-      if (!picked) return;
-      await api('/api/workspace', { method: 'POST', body: JSON.stringify({ dir: picked }) });
-      state.current = null;
-      state.dirty = false;
-      const link = document.querySelector('link[href^="/api/blog-styles.css"]');
-      if (link) link.href = `/api/blog-styles.css?t=${Date.now()}`;
-      await loadWorkbenchData();
-      setStatus(`📂 已切换工作区：${picked}`);
+    // 顶部全局工作区下拉管理菜单
+    $('workspace-pick-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openWorkspaceDropdown($('workspace-pick-btn'));
     });
 
     // 悬浮气泡：排版按钮
@@ -1324,10 +2687,9 @@
         hideSelectionBubble();
         const act = btn.dataset.selAi;
         if (act === 'ask') {
-          $('ai-drawer').classList.remove('hidden');
-          $('ai-prompt').focus();
-          state.lastAiTarget = selCopy.range ? { range: selCopy.range, text: selCopy.text } : null;
-          setStatus(`已锁定选中片段（${selCopy.text.length} 字），请在右侧输入问题`);
+          setAiQuote({ range: selCopy.range, text: selCopy.text });
+          switchView('ai');
+          $('ai-prompt')?.focus();
           return;
         }
         const promptMap = {
@@ -1358,6 +2720,13 @@
     const closeCardModal = () => { $('card-modal').classList.add('hidden'); activeCardEdit = null; };
     $('close-card-modal').addEventListener('click', closeCardModal);
     $('cancel-card-modal').addEventListener('click', closeCardModal);
+    $('delete-card-modal')?.addEventListener('click', () => {
+      if (!activeCardEdit?.range) return;
+      if (!confirm('确定删除该组件吗？')) return;
+      replaceSourceRange(activeCardEdit.range.start, activeCardEdit.range.end, '');
+      setStatus('已删除组件（Ctrl+Z 可撤销）');
+      closeCardModal();
+    });
     $('card-builder-form').addEventListener('submit', (e) => {
       e.preventDefault();
       if (!activeCardEdit) return;
@@ -1421,24 +2790,97 @@
     });
 
     // 发布与 Git 事件
-    $('refresh-git-btn').addEventListener('click', loadPublishCenter);
+    $('refresh-git-btn').addEventListener('click', () => {
+      commitDetailCache.clear();
+      loadPublishCenter();
+    });
+
+    $('git-branch-select')?.addEventListener('change', async (e) => {
+      const target = e.target.value;
+      if (!target || target === state.currentBranch) return;
+      try {
+        setStatus(`正在切换到分支 ${target}...`);
+        await api('/api/git/branches/checkout', { method: 'POST', body: JSON.stringify({ branch: target }) });
+        commitDetailCache.clear();
+        state.expandedCommitHash = null;
+        setStatus(`已切换到分支 ${target}`);
+        await loadPublishCenter();
+        await loadPosts(false);
+      } catch (err) {
+        alert(err.message);
+        await loadPublishCenter();
+      }
+    });
+
+    $('new-branch-btn')?.addEventListener('click', async () => {
+      const name = prompt('请输入新分支名称（例如 feat/new-theme）：');
+      if (!name || !name.trim()) return;
+      try {
+        await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim() }) });
+        commitDetailCache.clear();
+        setStatus(`已创建并切换到分支 ${name.trim()}`);
+        await loadPublishCenter();
+      } catch (err) { alert(err.message); }
+    });
+
+    $('delete-branch-btn')?.addEventListener('click', async () => {
+      const others = (state.branchesData?.local || []).filter((b) => !b.isCurrent).map((b) => b.name);
+      if (!others.length) return alert('当前没有其他可删除的本地分支');
+      const target = prompt(`可删除的本地分支：${others.join(', ')}\n请输入要删除的分支名：`, others[0]);
+      if (!target || !target.trim()) return;
+      if (!confirm(`确定删除本地分支「${target.trim()}」吗？`)) return;
+      try {
+        await api('/api/git/branches/delete', { method: 'POST', body: JSON.stringify({ name: target.trim() }) });
+        setStatus(`已删除分支 ${target.trim()}`);
+        await loadPublishCenter();
+      } catch (err) { alert(err.message); }
+    });
+
+    $('git-fetch-btn')?.addEventListener('click', async () => {
+      const btn = $('git-fetch-btn');
+      const remote = $('git-remote-select')?.value || 'origin';
+      btn.disabled = true;
+      setStatus(`正在 Fetch ${remote}...`);
+      try {
+        await api('/api/git/fetch', { method: 'POST', body: JSON.stringify({ remote }) });
+        setStatus(`Fetch ${remote} 完成`);
+        await loadPublishCenter();
+      } catch (err) { alert(err.message); }
+      finally { btn.disabled = false; }
+    });
+
+    $('git-pull-btn')?.addEventListener('click', async () => {
+      const btn = $('git-pull-btn');
+      const remote = $('git-remote-select')?.value || 'origin';
+      btn.disabled = true;
+      setStatus(`正在从 ${remote} Pull 更新...`);
+      try {
+        await api('/api/git/pull', { method: 'POST', body: JSON.stringify({ remote }) });
+        commitDetailCache.clear();
+        setStatus(`Pull ${remote} 完成`);
+        await loadPublishCenter();
+        await loadPosts(false);
+      } catch (err) { alert(err.message); }
+      finally { btn.disabled = false; }
+    });
+
     $('ai-commit-btn').addEventListener('click', async () => {
       const btn = $('ai-commit-btn');
       const oldText = btn.textContent;
       btn.disabled = true;
-      btn.textContent = '🤔 总结中...';
+      btn.textContent = '总结中...';
       try {
         const res = await api('/api/ai/commit-message', {
           method: 'POST',
           body: JSON.stringify({
-            provider: $('ai-provider').value,
-            baseUrl: $('ai-base-url').value.trim(),
-            model: $('ai-model').value.trim(),
+            provider: $('ai-provider')?.value || 'deepseek',
+            baseUrl: ($('ai-base-url')?.value || 'https://api.deepseek.com/v1').trim(),
+            model: ($('ai-chat-model')?.value || getConfiguredModels()[0] || 'deepseek-chat').trim(),
           }),
         });
         if (res.message) {
           $('commit-msg-input').value = res.message;
-          setStatus(`✨ AI 已生成提交说明：${res.message}`);
+          setStatus(`AI 已生成提交说明：${res.message}`);
         }
       } catch (err) {
         alert(err.message);
@@ -1454,15 +2896,34 @@
     $('run-build-btn').addEventListener('click', async () => {
       const log = $('build-log');
       log.classList.remove('hidden');
-      log.textContent = '⏳ 正在运行 astro build 检查...';
+      log.textContent = '正在运行 astro build 检查...';
       const res = await api('/api/git/build', { method: 'POST' });
       log.textContent = (res.ok ? '✅ 构建检查通过！\n\n' : '❌ 构建失败：\n\n') + res.output;
     });
     $('start-preview-btn').addEventListener('click', async () => {
-      setStatus('正在启动整站本地预览...');
-      const res = await api('/api/preview/start', { method: 'POST' });
-      window.open(res.url, '_blank');
-      setStatus(`🌐 整站预览已就绪：${res.url}`);
+      const btn = $('start-preview-btn');
+      const labelSpan = btn.querySelector('span');
+      const oldText = labelSpan ? labelSpan.textContent : btn.textContent;
+      btn.disabled = true;
+      if (labelSpan) labelSpan.textContent = '正在启动预览...';
+      setStatus('正在启动整站本地预览，等待服务就绪...');
+      try {
+        const res = await api('/api/preview/start', { method: 'POST' });
+        if (res.ready && res.url) {
+          setStatus(`整站预览已就绪：${res.url}`);
+          if (window.hoshinoDesktop?.openExternal) {
+            await window.hoshinoDesktop.openExternal(res.url);
+          } else {
+            window.open(res.url, '_blank');
+          }
+        }
+      } catch (err) {
+        setStatus('预览启动失败');
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+        if (labelSpan) labelSpan.textContent = oldText;
+      }
     });
     $('do-commit-btn').addEventListener('click', async () => {
       try {
@@ -1476,19 +2937,24 @@
         });
         $('commit-msg-input').value = '';
         $('commit-tag-input').value = '';
-        setStatus(`✅ 提交成功${res.tagCreated ? ` (已打标签 ${res.tagCreated})` : ''}`);
+        commitDetailCache.clear();
+        state.expandedCommitHash = null;
+        setStatus(`提交成功${res.tagCreated ? ` (已打标签 ${res.tagCreated})` : ''}`);
         await loadPublishCenter();
       } catch (err) { alert(err.message); }
     });
     $('do-push-btn').addEventListener('click', async () => {
-      if (!confirm('确认推送到远程仓库并触发线上自动部署？')) return;
-      setStatus('🚀 正在推送到远程仓库...');
+      const remote = $('git-remote-select')?.value || 'origin';
+      const branch = state.currentBranch || '';
+      if (!confirm(`确认将分支 ${branch || 'HEAD'} 推送到远程仓库 ${remote}？`)) return;
+      setStatus(`正在推送到 ${remote}...`);
       try {
-        await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote: 'origin', pushTags: true }) });
-        setStatus('🚀 推送成功！远程仓库已更新');
+        await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote, branch, pushTags: true }) });
+        setStatus(`推送成功！远程仓库 (${remote}) 已更新`);
+        commitDetailCache.clear();
         await loadPublishCenter();
       } catch (err) {
-        setStatus(`❌ 推送失败`);
+        setStatus('推送失败');
         alert(err.message);
       }
     });
@@ -1513,67 +2979,235 @@
       await loadPublishCenter();
     });
 
-    // AI 助手
-    $('ai-provider').addEventListener('change', () => {
+    // 独立 AI 聊天页与设置页事件
+    $('ai-back-editor-btn')?.addEventListener('click', () => switchView('editor'));
+    $('ai-clear-chat-btn')?.addEventListener('click', () => {
+      state.chatMessages = [];
+      renderAiChatStream();
+    });
+    $('ai-quote-clear')?.addEventListener('click', () => setAiQuote(null));
+    $('ai-preview-content')?.addEventListener('mouseup', () => {
+      const text = window.getSelection()?.toString().trim();
+      if (text && text.length >= 2) {
+        const src = getEditorValue();
+        const idx = src.indexOf(text);
+        setAiQuote({ text, range: idx >= 0 ? { start: idx, end: idx + text.length } : null });
+      }
+    });
+    $('ai-chat-model')?.addEventListener('change', (e) => {
+      localStorage.setItem('hoshino-studio-ai-active-model', e.target.value);
+    });
+    $('ai-chat-effort')?.addEventListener('change', saveAiConfig);
+
+    $('ai-provider')?.addEventListener('change', () => {
       const p = AI_PRESETS[$('ai-provider').value];
       if (p?.baseUrl) $('ai-base-url').value = p.baseUrl;
-      if (p?.model) $('ai-model').value = p.model;
+      if (p?.models) $('ai-models-list').value = p.models;
       saveAiConfig();
       syncAiUi();
+      fetchAvailableModels(false);
     });
-    ['ai-base-url', 'ai-model'].forEach((id) => $(id).addEventListener('change', saveAiConfig));
-    $('ollama-detect-btn').addEventListener('click', detectOllama);
+    $('ai-base-url')?.addEventListener('change', () => {
+      saveAiConfig();
+      fetchAvailableModels(false);
+    });
+    $('ai-models-list')?.addEventListener('change', saveAiConfig);
+    $('ai-refresh-models-btn')?.addEventListener('click', () => fetchAvailableModels(true));
+    $('ollama-detect-btn')?.addEventListener('click', detectOllama);
+
     document.querySelectorAll('[data-ai-action]').forEach((b) => {
       const map = {
-        polish: '润色内容，修正病句错别字，保持轻松博客口语风，只输出 Markdown：',
+        polish: '润色内容，修正病句错别字，保持自然流畅的博客风格，只输出改写后的 Markdown：',
+        expand: '适度扩写这段内容，补充清晰细节与例子，保持自然风格：',
         meta: '生成 1 句吸引人的简介（25字内）和 3~5 个标签：',
-        style: '改写成博客专属 HTML 样式（必须用标准 HTML 如 <div class="note-box">，禁止使用 ::: 语法）：',
+        style: '改写成博客专属 HTML 组件样式（使用标准 HTML 如 <div class="note-box">，禁止 ::: 语法）：',
         latex: '转换成规范 KaTeX LaTeX 公式（行内 $...$，块级 $$...$$）：',
       };
-      b.addEventListener('click', () => askAi(map[b.dataset.aiAction], { mode: 'article' }));
+      b.addEventListener('click', () => askAi(map[b.dataset.aiAction], { mode: state.lastAiTarget?.text ? 'selection' : 'article' }));
     });
-    $('ai-send-btn').addEventListener('click', () => {
-      if ($('ai-prompt').value.trim()) askAi($('ai-prompt').value.trim(), { mode: 'chat' });
+    $('ai-send-btn')?.addEventListener('click', () => {
+      const val = $('ai-prompt').value.trim();
+      if (val) {
+        $('ai-prompt').value = '';
+        askAi(val, { mode: 'chat' });
+      }
     });
-    $('ai-prompt').addEventListener('keydown', (e) => {
+    $('ai-prompt')?.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && $('ai-prompt').value.trim()) {
-        askAi($('ai-prompt').value.trim(), { mode: 'chat' });
+        const val = $('ai-prompt').value.trim();
+        $('ai-prompt').value = '';
+        askAi(val, { mode: 'chat' });
       }
     });
-    $('ai-insert-btn').addEventListener('click', () => { if (state.lastAiReply) insertAtCursor(`\n${state.lastAiReply}\n`); });
-    $('ai-replace-btn').addEventListener('click', () => {
-      if (state.lastAiReply && state.lastAiTarget?.range) {
-        replaceSourceRange(state.lastAiTarget.range.start, state.lastAiTarget.range.end, state.lastAiReply);
-        setStatus('✅ 已用 AI 回复替换选中原文');
-        state.lastAiTarget = null;
-        $('ai-replace-btn').disabled = true;
+
+    // 设置页交互
+    $('settings-add-ws-btn')?.addEventListener('click', async () => {
+      const picked = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : prompt('请输入本地博客目录路径：');
+      if (!picked) return;
+      await api('/api/workspace', { method: 'POST', body: JSON.stringify({ dir: picked }) });
+      state.current = null;
+      state.dirty = false;
+      await loadWorkbenchData();
+      await renderSettingsWorkspaces();
+    });
+
+    $('setting-lang')?.addEventListener('change', (e) => {
+      window.hoshinoI18n?.setLang(e.target.value);
+    });
+
+    document.querySelectorAll('[data-set-theme]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const isDark = b.dataset.setTheme === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+        localStorage.setItem('hoshino-studio-theme', isDark ? 'dark' : 'light');
+        syncThemeIcons();
+      })
+    );
+
+    $('setting-pure-black')?.addEventListener('change', (e) => {
+      localStorage.setItem('hoshino-studio-pure-black', e.target.checked ? '1' : '0');
+      if (e.target.checked && !document.documentElement.classList.contains('dark')) {
+        document.documentElement.classList.add('dark');
+        localStorage.setItem('hoshino-studio-theme', 'dark');
       }
+      syncThemeIcons();
+    });
+
+    document.querySelectorAll('[data-color-style]').forEach((b) =>
+      b.addEventListener('click', () => {
+        localStorage.setItem('hoshino-studio-color-style', b.dataset.colorStyle);
+        applyFlClashColorScheme();
+      })
+    );
+
+    document.querySelectorAll('[data-set-material]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const mat = b.dataset.setMaterial;
+        document.documentElement.dataset.material = mat;
+        localStorage.setItem('hoshino-studio-material', mat);
+        syncThemeIcons();
+      })
+    );
+
+    document.querySelectorAll('#accent-swatches .swatch-btn').forEach((b) =>
+      b.addEventListener('click', () => applyAccentColor(b.dataset.accent))
+    );
+
+    $('setting-pick-bg')?.addEventListener('click', async () => {
+      try {
+        const bgUrl = window.hoshinoDesktop?.pickImage ? await window.hoshinoDesktop.pickImage() : null;
+        if (!bgUrl) return;
+        localStorage.removeItem('hoshino-studio-custom-bg');
+        applyCustomBackground(bgUrl);
+        const autoHex = await extractContrastAccentFromImage(bgUrl);
+        applyAccentColor(autoHex);
+        setStatus(`已应用自定义背景并提取主题色 ${autoHex}`);
+      } catch (err) { alert(err.message); }
+    });
+
+    $('setting-clear-bg')?.addEventListener('click', async () => {
+      localStorage.removeItem('hoshino-studio-custom-bg');
+      try { await api('/api/custom-bg', { method: 'DELETE' }); } catch {}
+      applyCustomBackground('');
+      setStatus('已恢复 FlClash 默认表面背景');
+    });
+
+    $('setting-bg-opacity')?.addEventListener('input', (e) => applyBgOpacity(e.target.value));
+
+    // FlClash 零跳动滑条：拖动仅实时更新 Aa 预览，松手应用到全站
+    $('setting-font-scale')?.addEventListener('input', (e) => previewFontScale(e.target.value));
+    $('setting-font-scale')?.addEventListener('change', (e) => applyFontScale(e.target.value));
+    $('font-scale-reset')?.addEventListener('click', () => applyFontScale(100));
+
+    ['font-global-en', 'font-global-zh', 'font-ui-en', 'font-ui-zh', 'font-preview-en', 'font-preview-zh', 'font-editor-en', 'font-editor-zh'].forEach((id) => {
+      $(id)?.addEventListener('change', saveFontPreferences);
+    });
+
+    $('setting-open-ws-dir')?.addEventListener('click', () => {
+      window.hoshinoDesktop?.openPath?.(aiEnvDir || undefined);
+    });
+    $('setting-init-env')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/ai/init-env', { method: 'POST' });
+        await loadAiEnvStatus();
+        setStatus(res.created ? '已在管理器目录生成 .env.local 模板' : '管理器目录 .env.local 已存在');
+        window.hoshinoDesktop?.openPath?.(res.path);
+      } catch (err) { alert(err.message); }
     });
   }
 
   async function loadWorkbenchData() {
-    const meta = await api('/api/meta');
+    // 并行拉取元信息与文章列表，消除串行等待，加速首屏显示
+    const [meta, postsRes] = await Promise.all([
+      api('/api/meta'),
+      api('/api/posts').catch(() => null),
+    ]);
     $('ver-badge').textContent = `v${meta.version}`;
+    if ($('settings-about-ver')) $('settings-about-ver').textContent = `v${meta.version} · 独立多工作区 Astro 博客桌面工作台`;
+    state.workspaces = meta.workspaces || [];
+    state.activeWorkspaceId = meta.activeWorkspaceId || '';
+    if (meta.hasCustomBg) applyCustomBackground(`/api/custom-bg?t=${Date.now()}`);
     if ($('workspace-name')) {
       $('workspace-name').textContent = meta.workspaceName || '选择工作区';
-      $('workspace-pick-btn').title = meta.workspaceDir || '点击选择本地博客文件夹';
     }
+
+    // 管理器级 .env.local 与 DeepSeek 模型列表后台并行拉取（即使未选工作区也可用）
+    loadAiEnvStatus().then(() => fetchAvailableModels(false)).catch(() => {});
+
     if (!meta.workspaceDir) {
-      setStatus('请先点击顶部「📂 选择工作区」打开一个本地博客文件夹');
+      setStatus('请点击顶部工作区菜单添加或选择一个本地博客文件夹');
       return;
     }
-    await loadAiEnvStatus();
-    await loadImages();
-    await loadPosts(true);
-    await refreshGitBadge();
+    if (postsRes) {
+      state.posts = postsRes.posts || [];
+      state.stats = postsRes.stats || null;
+      renderEditorPostList(false);
+      if (!state.current && state.posts.length > 0) await openPost(state.posts[0].filename);
+    } else {
+      await loadPosts(true);
+    }
+    Promise.all([loadImages(), refreshGitBadge()]).catch(() => {});
   }
 
   async function init() {
-    $('theme-btn').textContent = document.documentElement.classList.contains('dark') ? '☀️' : '🌙';
+    // 清理旧版本可能残留在 localStorage 的大尺寸 Base64 背景图，释放启动解析开销
+    if (localStorage.getItem('hoshino-studio-custom-bg')) {
+      localStorage.removeItem('hoshino-studio-custom-bg');
+    }
+    const isCollapsed = localStorage.getItem('hoshino-studio-rail-collapsed') === '1';
+    if (isCollapsed) $('nav-rail')?.classList.add('is-collapsed');
+    $('rail-toggle-btn')?.setAttribute('data-tip', isCollapsed ? '展开' : '收起');
+
+    applyBgOpacity(localStorage.getItem('hoshino-studio-bg-opacity') || 75);
+    applyFlClashColorScheme();
+    applyFontScale(localStorage.getItem('hoshino-studio-font-scale') || 100);
+    applyFontPreferences();
+    window.hoshinoI18n?.applyI18n();
+
+    if ($('editor-post-sort')) $('editor-post-sort').value = state.sortBy;
+    if ($('dash-post-sort')) $('dash-post-sort').value = state.sortBy;
+    if ($('editor-sort-dir')) $('editor-sort-dir').textContent = state.sortDesc ? '↓' : '↑';
+    if ($('dash-sort-dir')) $('dash-sort-dir').textContent = state.sortDesc ? '↓' : '↑';
+
+    syncThemeIcons();
+    syncPinButton(false);
+    if (window.hoshinoDesktop?.getWindowState) {
+      window.hoshinoDesktop.getWindowState().then((st) => syncPinButton(st?.alwaysOnTop)).catch(() => {});
+    }
+
     initCodeMirror();
+    initSplitResizer();
+    initLiquidGlassSheen();
+    initCustomTooltips();
+    enhanceAllSelects();
+    setEditorMode(localStorage.getItem('hoshino-studio-editor-mode') || 'split');
     bindEvents();
     loadAiConfig();
+    syncAllCustomSelects();
+    renderAiChatStream();
+    requestAnimationFrame(updateRailIndicator);
     await loadWorkbenchData();
+    syncAllCustomSelects();
   }
 
   init().catch((err) => setStatus(`初始化失败：${err.message}`));
