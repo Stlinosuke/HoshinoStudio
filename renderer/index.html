@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HoshinoStudio Desktop · 星之驿站桌面工作台</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-screen-webfont/1.7.0/style.min.css"
+      media="all"
+    />
+    <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
+    <link rel="stylesheet" href="/vendor/codemirror/lib/codemirror.css" />
+    <link rel="stylesheet" href="/vendor/codemirror/addon/fold/foldgutter.css" />
+    <link rel="stylesheet" href="/api/blog-styles.css" />
+    <link rel="stylesheet" href="/studio/studio.css" />
+    <script>
+      (() => {
+        if (localStorage.getItem('hoshino-studio-theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <!-- 顶部主栏 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">☕ HoshinoStudio <span class="ver-badge" id="ver-badge">v1.0.0</span></div>
+        <button id="workspace-pick-btn" class="btn btn-soft" title="切换本地博客工作区文件夹">📂 <span id="workspace-name">加载中...</span></button>
+        <div id="editor-top-controls" class="editor-top-controls">
+          <input id="title-input" type="text" class="title-input" placeholder="输入文章标题..." />
+          <span id="dirty-dot" class="dirty-dot hidden" title="有未保存改动">●</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="editor-action-btns" class="editor-action-btns">
+          <button id="toggle-meta-btn" class="btn btn-soft">⚙️ 属性</button>
+          <button id="toggle-ai-btn" class="btn btn-soft">✨ AI 助手</button>
+          <button id="save-draft-btn" class="btn btn-soft" title="保存草稿 (draft: true)">💾 保存草稿</button>
+          <button id="publish-local-btn" class="btn btn-primary" title="发布到本地文章仓库 (draft: false)">🌍 发布到本地仓库</button>
+          <button id="preview-mode-btn" class="icon-btn" title="切换预览宽度（桌面 / 手机）">💻</button>
+        </div>
+        <button id="theme-btn" class="icon-btn" title="切换白天 / 黑夜模式">🌙</button>
+      </div>
+    </header>
+
+    <!-- Front-matter 属性抽屉（仅写作台显示） -->
+    <section id="meta-panel" class="meta-panel hidden">
+      <div class="meta-grid">
+        <label>
+          <span>所属栏目</span>
+          <select id="meta-section">
+            <option value="blog">博客 (随笔/综合)</option>
+            <option value="gaming">游戏记录</option>
+            <option value="learning">学习</option>
+            <option value="dev">开发</option>
+          </select>
+        </label>
+        <label>
+          <span>分类 (category)</span>
+          <input id="meta-category" type="text" placeholder="例如：开发记录" />
+        </label>
+        <label>
+          <span>标签（逗号分隔）</span>
+          <input id="meta-tags" type="text" placeholder="例如：开发, 前端, 笔记" />
+        </label>
+        <label>
+          <span>封面图 (cover)</span>
+          <div class="cover-input-row">
+            <select id="meta-cover"></select>
+            <button id="open-cover-picker" type="button" class="btn btn-soft">选图</button>
+          </div>
+        </label>
+        <label class="span-2">
+          <span>一句话简介 (description)</span>
+          <input id="meta-description" type="text" placeholder="显示在首页卡片和 SEO 中" />
+        </label>
+        <div class="meta-checks span-2">
+          <label class="check-item"><input id="meta-math" type="checkbox" /> KaTeX 公式</label>
+          <label class="check-item"><input id="meta-sticky" type="checkbox" /> 首页置顶</label>
+          <label class="check-item"><input id="meta-touch-updated" type="checkbox" checked /> 保存时刷新更新日期</label>
+          <span id="meta-file-info" class="meta-file-info"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 主容器：左侧模块导航轨 + 右侧视图区 -->
+    <div class="shell">
+      <nav class="rail" aria-label="中控台模块">
+        <button class="rail-btn is-active" data-view="editor" title="写作台">
+          <span class="rail-icon">✍️</span><span>写作</span>
+        </button>
+        <button class="rail-btn" data-view="posts" title="文章总览">
+          <span class="rail-icon">📚</span><span>文章</span>
+        </button>
+        <button class="rail-btn" data-view="media" title="图库中心">
+          <span class="rail-icon">🖼️</span><span>图库</span>
+        </button>
+        <button class="rail-btn" data-view="friends" title="友链管理">
+          <span class="rail-icon">🤝</span><span>友链</span>
+        </button>
+        <button class="rail-btn" data-view="publish" title="发布与 Git 审阅中心">
+          <span class="rail-icon">🚀</span><span>发布</span>
+          <span id="git-badge" class="rail-badge hidden">0</span>
+        </button>
+      </nav>
+
+      <!-- 视图 1：✍️ 写作台 -->
+      <div id="view-editor" class="view-pane workspace">
+        <aside id="sidebar" class="sidebar">
+          <div class="sidebar-head">
+            <button id="new-post-btn" class="btn btn-primary w-full">+ 新建文章</button>
+            <input id="search-posts" type="search" class="search-input" placeholder="筛选文章..." />
+          </div>
+          <div id="post-list" class="post-list"></div>
+        </aside>
+
+        <main class="editor-pane">
+          <!-- 极简一行 Notion / Linear 风格工具栏 -->
+          <div class="toolbar">
+            <div class="toolbar-group">
+              <button class="tb-btn" data-snippet="h2" title="二级标题">
+                <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h8M4 18V6M12 18V6M17 10a2 2 0 1 1 3.4 1.4L17 15h4"/></svg>
+                <span>标题</span>
+              </button>
+              <button class="tb-btn" data-snippet="bold" title="加粗">
+                <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 4h8a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z"/></svg>
+              </button>
+              <button class="tb-btn" data-snippet="code" title="行内代码">
+                <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              </button>
+              <button class="tb-btn" data-snippet="codeblock" title="代码块">
+                <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l3 3-3 3M13 15h3"/></svg>
+              </button>
+              <button class="tb-btn" data-snippet="math-block" title="KaTeX 公式块">
+                <span style="font-family:Georgia,serif;font-style:italic;font-weight:700;">∑</span>
+                <span>公式</span>
+              </button>
+              <label class="tb-btn" title="上传图片转 WebP（也支持编辑区直接 Ctrl+V 粘贴截图）">
+                <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                <span>插图</span>
+                <input id="image-upload-input" type="file" accept="image/*" hidden />
+              </label>
+            </div>
+
+            <span class="tb-sep"></span>
+
+            <!-- 收纳 16 种专属样式的分类下拉面板 -->
+            <div class="component-menu-wrap">
+              <button id="component-menu-btn" type="button" class="tb-btn tb-primary-pill">
+                <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>插入博客组件</span>
+                <span style="opacity:0.7;font-size:10px;">▾</span>
+              </button>
+
+              <div id="component-popover" class="component-popover hidden">
+                <div class="comp-section">
+                  <div class="comp-section-title">提示与行内标记</div>
+                  <div class="comp-grid">
+                    <button class="comp-item" data-builder="note"><strong>彩色提示框</strong><span>蓝 / 橙 / 绿 / 红 / 紫</span></button>
+                    <button class="comp-item" data-snippet="mark-yellow"><strong>荧光高亮</strong><span>重点句子黄底标记</span></button>
+                    <button class="comp-item" data-snippet="heimu"><strong>黑幕刮刮乐</strong><span>悬停显露吐槽/剧透</span></button>
+                    <button class="comp-item" data-builder="quot"><strong>名言大引号</strong><span>Stellar 居中引言</span></button>
+                    <button class="comp-item" data-snippet="badge"><strong>胶囊徽章</strong><span>行内状态小标签</span></button>
+                    <button class="comp-item" data-snippet="kbd"><strong>键盘按键</strong><span>立体快捷键样式</span></button>
+                  </div>
+                </div>
+                <div class="comp-section">
+                  <div class="comp-section-title">布局与交互卡片</div>
+                  <div class="comp-grid">
+                    <button class="comp-item" data-builder="link-card"><strong>精美外链卡</strong><span>带标题与域名跳转</span></button>
+                    <button class="comp-item" data-builder="fold"><strong>折叠面板</strong><span>点击展开隐藏详情</span></button>
+                    <button class="comp-item" data-snippet="timeline"><strong>时间轴</strong><span>开发日记 / 里程碑</span></button>
+                    <button class="comp-item" data-snippet="tabs"><strong>标签页切换</strong><span>多选项卡内容对比</span></button>
+                    <button class="comp-item" data-snippet="gallery"><strong>多图画廊</strong><span>双列自适应排图</span></button>
+                    <button class="comp-item" data-builder="compare"><strong>双栏对比卡</strong><span>优点 vs 缺点并排</span></button>
+                  </div>
+                </div>
+                <div class="comp-section">
+                  <div class="comp-section-title">星之驿站专属</div>
+                  <div class="comp-grid">
+                    <button class="comp-item" data-builder="okr"><strong>OKR 进度卡</strong><span>目标 + 渐变进度条</span></button>
+                    <button class="comp-item" data-builder="game-card"><strong>游戏记录卡</strong><span>封面 + 评分 + 短评</span></button>
+                    <button class="comp-item" data-snippet="button"><strong>圆角跳转按钮</strong><span>主题色高亮按钮</span></button>
+                    <button class="comp-item" data-snippet="math-inline"><strong>行内公式</strong><span>$ ... $ 数学表达式</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <span class="toolbar-hint">行首输入 <kbd>/</kbd> 唤起快捷菜单 · 点击预览卡片可可视化编辑</span>
+          </div>
+
+          <div id="editor-host" class="editor-host">
+            <textarea id="editor" class="editor-textarea" spellcheck="false"></textarea>
+          </div>
+        </main>
+
+        <section id="preview-pane" class="preview-pane">
+          <div id="preview-wrapper" class="preview-wrapper">
+            <div id="preview-banner" class="preview-banner hidden"></div>
+            <article id="preview-content" class="article-prose"></article>
+          </div>
+        </section>
+
+        <!-- AI 写作助手抽屉 -->
+        <aside id="ai-drawer" class="ai-drawer hidden">
+          <div class="ai-head">
+            <strong>✨ AI 写作助手</strong>
+            <button id="close-ai-btn" class="icon-btn">✕</button>
+          </div>
+          <div class="ai-config">
+            <label>
+              <span>模型来源</span>
+              <select id="ai-provider">
+                <option value="deepseek">DeepSeek API（推荐）</option>
+                <option value="ollama">本地 Ollama (Qwen 等)</option>
+                <option value="custom">自定义 OpenAI 兼容接口</option>
+              </select>
+            </label>
+            <label>
+              <span>Base URL</span>
+              <input id="ai-base-url" type="text" value="https://api.deepseek.com/v1" />
+            </label>
+            <div id="ai-key-wrap" class="ollama-status" style="padding:6px 8px;border-radius:7px;background:var(--studio-panel);border:1px solid var(--studio-border);">
+              <span id="ai-key-status">🔒 正在检查 .env.local 密钥状态...</span>
+            </div>
+            <label>
+              <span>模型名称</span>
+              <div class="ai-model-row">
+                <input id="ai-model" type="text" value="deepseek-chat" />
+                <button id="ollama-detect-btn" class="btn btn-soft hidden">检测</button>
+              </div>
+            </label>
+            <div id="ollama-status" class="ollama-status hidden"></div>
+          </div>
+          <div class="ai-quick-actions">
+            <button class="ai-chip" data-ai-action="polish">✨ 润色</button>
+            <button class="ai-chip" data-ai-action="meta">🏷️ 简介/标签</button>
+            <button class="ai-chip" data-ai-action="style">🎨 转专属样式</button>
+            <button class="ai-chip" data-ai-action="latex">📐 转 LaTeX</button>
+          </div>
+          <div id="ai-output" class="ai-output">
+            <p class="ai-placeholder">选中文字点击快捷按钮，或在下方输入你的写作需求。</p>
+          </div>
+          <div class="ai-input-area">
+            <textarea id="ai-prompt" rows="3" placeholder="输入要求，Ctrl+Enter 发送..."></textarea>
+            <div class="ai-input-actions">
+              <div style="display:flex;gap:6px;">
+                <button id="ai-replace-btn" class="btn btn-soft" disabled title="用 AI 回复替换刚才选中的原文">🔁 替换选中</button>
+                <button id="ai-insert-btn" class="btn btn-soft" disabled>↙ 插入光标</button>
+              </div>
+              <button id="ai-send-btn" class="btn btn-primary">发送</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- 视图 2：📚 文章总览 -->
+      <section id="view-posts" class="view-pane page-scroll hidden">
+        <div class="page-container">
+          <div class="page-header">
+            <div>
+              <h2>📚 文章总览</h2>
+              <p id="posts-summary" class="muted">加载中...</p>
+            </div>
+            <button id="dash-new-post-btn" class="btn btn-primary">+ 新建文章</button>
+          </div>
+          <div id="dash-filter-bar" class="filter-bar">
+            <button class="filter-chip is-active" data-filter="all">全部</button>
+            <button class="filter-chip" data-filter="published">已发布</button>
+            <button class="filter-chip" data-filter="draft">草稿</button>
+            <button class="filter-chip" data-filter="blog">博客</button>
+            <button class="filter-chip" data-filter="gaming">游戏记录</button>
+            <button class="filter-chip" data-filter="learning">学习</button>
+            <button class="filter-chip" data-filter="dev">开发</button>
+          </div>
+          <div id="dash-posts-grid" class="dash-posts-grid"></div>
+        </div>
+      </section>
+
+      <!-- 视图 3：🖼️ 图库中心 -->
+      <section id="view-media" class="view-pane page-scroll hidden">
+        <div class="page-container">
+          <div class="page-header">
+            <div>
+              <h2>🖼️ 图库中心</h2>
+              <p id="media-summary" class="muted">管理 public/img/ 中的 WebP 图片与引用关系</p>
+            </div>
+            <label class="btn btn-primary" style="cursor:pointer;">
+              📤 上传并压缩为 WebP
+              <input id="media-upload-input" type="file" accept="image/*" multiple hidden />
+            </label>
+          </div>
+          <div id="media-grid" class="media-grid"></div>
+        </div>
+      </section>
+
+      <!-- 视图 4：🤝 友链管理 -->
+      <section id="view-friends" class="view-pane page-scroll hidden">
+        <div class="page-container">
+          <div class="page-header">
+            <div>
+              <h2>🤝 友链管理</h2>
+              <p class="muted">可视化维护 <code>src/data/friends.json</code></p>
+            </div>
+          </div>
+          <form id="friend-form" class="card friend-form">
+            <input id="f-name" type="text" placeholder="站点名称 *" required />
+            <input id="f-url" type="url" placeholder="站点链接 https://... *" required />
+            <input id="f-avatar" type="text" placeholder="头像链接（可选）" />
+            <input id="f-tag" type="text" placeholder="标签（如：朋友 / 工具）" />
+            <input id="f-desc" type="text" placeholder="一句话简介" class="span-2" />
+            <button type="submit" class="btn btn-primary">➕ 添加友链</button>
+          </form>
+          <div id="friends-grid" class="friends-grid"></div>
+        </div>
+      </section>
+
+      <!-- 视图 5：🚀 发布与 Git 审阅中心 -->
+      <section id="view-publish" class="view-pane page-scroll hidden">
+        <div class="page-container">
+          <div class="page-header">
+            <div>
+              <h2>🚀 发布与 Git 审阅中心</h2>
+              <p id="git-branch-info" class="muted">分支：main</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="refresh-git-btn" class="btn btn-soft">🔄 刷新状态</button>
+              <button id="start-preview-btn" class="btn btn-soft">🌐 启动整站预览 (:4321)</button>
+              <button id="run-build-btn" class="btn btn-soft">🔍 运行构建检查</button>
+            </div>
+          </div>
+
+          <!-- 构建日志输出 -->
+          <pre id="build-log" class="build-log hidden"></pre>
+
+          <!-- 可视化 Git 审阅区（左：文件勾选，右：红绿 Diff） -->
+          <div class="git-review-grid">
+            <div class="card git-files-card">
+              <div class="card-head">
+                <strong>变更文件清单</strong>
+                <button id="stage-all-btn" class="btn btn-soft">全部暂存</button>
+              </div>
+              <div id="git-files-list" class="git-files-list"></div>
+              <div class="commit-box">
+                <div class="commit-row">
+                  <input id="commit-msg-input" type="text" placeholder="输入规范 Commit 信息（如 content: 新增文章）" />
+                  <button id="ai-commit-btn" class="btn btn-soft" title="由 AI 读取当前 Git 差异自动生成提交说明">✨ AI 总结</button>
+                </div>
+                <div class="commit-row">
+                  <input id="commit-tag-input" type="text" placeholder="可选版本 Tag（如 v2.0.1）" />
+                  <button id="do-commit-btn" class="btn btn-soft">💾 提交 Commit</button>
+                  <button id="do-push-btn" class="btn btn-primary">🚀 Push 上线</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card git-diff-card">
+              <div class="card-head">
+                <strong id="diff-title">文件 Diff 审阅（点击左侧文件查看）</strong>
+              </div>
+              <div id="git-diff-view" class="git-diff-view">
+                <div class="muted" style="padding:20px;text-align:center;">选择左侧变更文件即可查看逐行红绿差异</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- GitHub Remote 与部署配置 -->
+          <div class="deploy-grid">
+            <div class="card">
+              <div class="card-head">
+                <strong>🔗 绑定的 Git 远程仓库 (Remotes)</strong>
+              </div>
+              <div id="remotes-list" class="remotes-list"></div>
+              <form id="remote-form" class="remote-form">
+                <input id="r-name" type="text" placeholder="名称 (如 origin)" value="origin" required />
+                <input id="r-url" type="text" placeholder="https://github.com/用户/仓库.git" required />
+                <button type="submit" class="btn btn-soft">保存 Remote</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <strong>▲ Vercel 与 GitHub 部署工作流</strong>
+              </div>
+              <div class="deploy-switches">
+                <label class="switch-row">
+                  <span>启用 <code>vercel.json</code>（Astro 框架预设与静态资源缓存）</span>
+                  <input id="toggle-vercel-json" type="checkbox" />
+                </label>
+                <label class="switch-row">
+                  <span>启用 GitHub Pages 工作流（<code>.github/workflows/deploy.yml</code>）</span>
+                  <input id="toggle-gh-workflow" type="checkbox" />
+                </label>
+              </div>
+              <div class="deploy-links">
+                <a id="vercel-import-link" href="https://vercel.com/new" target="_blank" rel="noopener noreferrer" class="btn btn-soft">▲ 前往 Vercel 一键导入仓库 ↗</a>
+                <a href="https://blog.stlinosuke.top" target="_blank" rel="noopener noreferrer" class="btn btn-primary">🌐 打开线上博客 ↗</a>
+              </div>
+              <p class="muted" style="font-size:11.5px;margin-top:10px;">
+                上线 Checklist：① 绑定 GitHub 私有仓库 → ② 在 Vercel 关联该仓库（Astro / dist）→ ③ 以后在此页点 Commit &amp; Push 即可 15 秒自动更新！
+              </p>
+            </div>
+          </div>
+
+          <!-- 最近提交历史 -->
+          <div class="card" style="margin-top:14px;">
+            <div class="card-head"><strong>📜 最近提交历史</strong></div>
+            <div id="git-history-list" class="git-history-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 口令解锁弹窗（开启 --lan 或配置 STUDIO_PIN 时触发） -->
+    <div id="auth-modal" class="modal hidden" style="z-index:100;">
+      <form id="auth-form" class="modal-box" style="max-width:380px;">
+        <div class="card-head">
+          <strong>🔒 请输入 Hoshino Workbench 访问口令</strong>
+        </div>
+        <p class="muted" style="margin-bottom:12px;">已启用访问保护，请在终端启动日志中查看口令（或在 .env.local 中查看 STUDIO_PIN）。</p>
+        <input id="auth-pin-input" type="password" placeholder="输入访问口令..." required style="width:100%;padding:9px 12px;border-radius:9px;border:1px solid var(--studio-border);background:var(--studio-surface);color:var(--studio-text);margin-bottom:10px;font-size:14px;" />
+        <div id="auth-error" class="muted" style="color:#ef4444;margin-bottom:8px;"></div>
+        <button type="submit" class="btn btn-primary w-full">解锁进入</button>
+      </form>
+    </div>
+
+    <!-- 封面缩略图选择弹窗 -->
+    <div id="cover-modal" class="modal hidden">
+      <div class="modal-box">
+        <div class="card-head">
+          <strong>选择封面图</strong>
+          <button id="close-cover-modal" class="icon-btn">✕</button>
+        </div>
+        <div id="cover-picker-grid" class="cover-picker-grid"></div>
+      </div>
+    </div>
+
+    <!-- 可视化卡片构建 / 编辑弹窗（支持插入与点击右侧预览卡片直接编辑） -->
+    <div id="card-modal" class="modal hidden">
+      <form id="card-builder-form" class="modal-box" style="max-width:520px;">
+        <div class="card-head">
+          <strong id="card-modal-title">编辑博客组件</strong>
+          <button id="close-card-modal" type="button" class="icon-btn">✕</button>
+        </div>
+        <div id="card-builder-fields" class="card-builder-fields"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button id="cancel-card-modal" type="button" class="btn btn-soft">取消</button>
+          <button type="submit" class="btn btn-primary" id="card-modal-submit">确认写入</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Notion 风格 / 斜杠快捷浮层 -->
+    <div id="slash-menu" class="slash-menu hidden"></div>
+
+    <!-- 选中文字悬浮气泡菜单（编辑区 & 预览区通用） -->
+    <div id="selection-bubble" class="selection-bubble hidden" role="toolbar" aria-label="选中文本快捷菜单">
+      <button type="button" class="sb-btn" data-sel-fmt="bold" title="加粗"><b>B</b></button>
+      <button type="button" class="sb-btn" data-sel-fmt="italic" title="斜体"><i>I</i></button>
+      <button type="button" class="sb-btn" data-sel-fmt="underline" title="下划线"><u>U</u></button>
+      <button type="button" class="sb-btn" data-sel-fmt="strike" title="删除线"><s>S</s></button>
+      <button type="button" class="sb-btn" data-sel-fmt="code" title="行内代码">&lt;/&gt;</button>
+      <button type="button" class="sb-btn" data-sel-fmt="mark" title="荧光高亮">高亮</button>
+      <button type="button" class="sb-btn" data-sel-fmt="heimu" title="黑幕刮刮乐">黑幕</button>
+      <span class="sb-sep"></span>
+      <button type="button" class="sb-btn sb-ai" data-sel-ai="polish" title="AI 润色选中文本">✨润色</button>
+      <button type="button" class="sb-btn sb-ai" data-sel-ai="expand" title="AI 扩写选中文本">✨扩写</button>
+      <button type="button" class="sb-btn sb-ai" data-sel-ai="shorten" title="AI 精简选中文本">✨精简</button>
+      <button type="button" class="sb-btn sb-ai" data-sel-ai="ask" title="针对选中文本提问">💬问AI</button>
+    </div>
+
+    <!-- 底部状态栏 -->
+    <footer class="statusbar">
+      <div class="status-left">
+        <span id="status-msg">就绪</span>
+        <span>·</span>
+        <span id="status-words">0 字</span>
+        <span>·</span>
+        <span id="status-state">--</span>
+      </div>
+      <div class="status-right" id="status-lan">
+        <span>右键菜单：排版 &amp; AI · <kbd>Ctrl</kbd>+<kbd>S</kbd> 保存 · <kbd>Ctrl</kbd>+<kbd>V</kbd> 贴图 · 行首 <kbd>/</kbd> 插组件</span>
+      </div>
+    </footer>
+
+    <script src="/vendor/codemirror/lib/codemirror.js"></script>
+    <script src="/vendor/codemirror/addon/mode/overlay.js"></script>
+    <script src="/vendor/codemirror/mode/xml/xml.js"></script>
+    <script src="/vendor/codemirror/mode/javascript/javascript.js"></script>
+    <script src="/vendor/codemirror/mode/css/css.js"></script>
+    <script src="/vendor/codemirror/mode/markdown/markdown.js"></script>
+    <script src="/vendor/codemirror/mode/gfm/gfm.js"></script>
+    <script src="/vendor/codemirror/addon/selection/active-line.js"></script>
+    <script src="/vendor/codemirror/addon/fold/foldcode.js"></script>
+    <script src="/vendor/codemirror/addon/fold/foldgutter.js"></script>
+    <script src="/vendor/codemirror/addon/fold/xml-fold.js"></script>
+    <script src="/vendor/codemirror/addon/fold/markdown-fold.js"></script>
+    <script src="/vendor/marked.js"></script>
+    <script src="/vendor/katex/katex.min.js"></script>
+    <script src="/studio/app.js"></script>
+  </body>
+</html>

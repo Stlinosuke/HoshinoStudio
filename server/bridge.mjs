@@ -1,0 +1,354 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { getWorkspacePaths, isValidBlogWorkspace, loadWorkspaceEnv, openInTypora } from '../core/workspace.mjs';
+import {
+  SECTIONS,
+  listPosts,
+  createPost,
+  getPostByFilename,
+  savePostByFilename,
+  toggleDraft,
+  toggleSticky,
+  refreshUpdatedDate,
+  deletePost,
+  getPostStats,
+} from '../core/posts.mjs';
+import { listImages, listImagesWithUsage, importImageBuffer, deleteImage } from '../core/images.mjs';
+import { listFriends, addFriend, removeFriend } from '../core/friends.mjs';
+import {
+  getDetailedGitStatus,
+  getFileDiff,
+  stageFile,
+  unstageFile,
+  stageAll,
+  discardFile,
+  getCommitHistory,
+  getLatestCommitInfo,
+  getCommitDiffContext,
+  runBuildCheck,
+  commitChanges,
+  pushChanges,
+  addOrUpdateRemote,
+  removeRemote,
+  getDeployConfig,
+  toggleGithubWorkflow,
+  toggleVercelConfig,
+} from '../core/git.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const APP_ROOT = path.resolve(__dirname, '..');
+const RENDERER_DIR = path.join(APP_ROOT, 'renderer');
+const KATEX_DIST = path.join(APP_ROOT, 'node_modules', 'katex', 'dist');
+const CODEMIRROR_ROOT = path.join(APP_ROOT, 'node_modules', 'codemirror');
+const MARKED_UMD = path.join(APP_ROOT, 'node_modules', 'marked', 'lib', 'marked.umd.js');
+const MARKED_MIN = path.join(APP_ROOT, 'node_modules', 'marked', 'marked.min.js');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+};
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+
+function sendFile(res, filePath) {
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    res.writeHead(404);
+    res.end('Not Found');
+    return;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+  fs.createReadStream(filePath).pipe(res);
+}
+
+function safeJoin(base, rel) {
+  const full = path.join(base, path.normalize(rel).replace(/^(\.\.(\/|\\|$))+/, ''));
+  return full.startsWith(base) ? full : null;
+}
+
+function readJsonBody(req, maxBytes = 25 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > maxBytes) { reject(new Error('请求体过大')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      try { const raw = Buffer.concat(chunks).toString('utf8'); resolve(raw ? JSON.parse(raw) : {}); }
+      catch { reject(new Error('无效 JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+async function checkOllama(baseUrl = 'http://127.0.0.1:11434') {
+  const clean = baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 1500);
+  try {
+    const r = await fetch(`${clean}/api/tags`, { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!r.ok) return { online: false, models: [] };
+    const d = await r.json();
+    return { online: true, models: Array.isArray(d.models) ? d.models.map((m) => m.name) : [] };
+  } catch {
+    clearTimeout(t);
+    return { online: false, models: [] };
+  }
+}
+
+export function startBridgeServer({ getWorkspace, setWorkspace }) {
+  let previewProc = null;
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const ws = getWorkspace();
+      const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+      const pathname = decodeURIComponent(urlObj.pathname);
+      const method = req.method || 'GET';
+
+      // 1. 静态界面与离线依赖
+      if (method === 'GET' && pathname === '/') return sendFile(res, path.join(RENDERER_DIR, 'index.html'));
+      if (method === 'GET' && pathname.startsWith('/studio/')) {
+        const t = safeJoin(RENDERER_DIR, pathname.slice('/studio/'.length));
+        return t ? sendFile(res, t) : sendJson(res, 403, { error: 'Forbidden' });
+      }
+      if (method === 'GET' && pathname === '/vendor/marked.js') {
+        return sendFile(res, fs.existsSync(MARKED_UMD) ? MARKED_UMD : MARKED_MIN);
+      }
+      if (method === 'GET' && pathname.startsWith('/vendor/katex/')) {
+        const t = safeJoin(KATEX_DIST, pathname.slice('/vendor/katex/'.length));
+        return t ? sendFile(res, t) : sendJson(res, 403, { error: 'Forbidden' });
+      }
+      if (method === 'GET' && pathname.startsWith('/vendor/codemirror/')) {
+        const t = safeJoin(CODEMIRROR_ROOT, pathname.slice('/vendor/codemirror/'.length));
+        return t ? sendFile(res, t) : sendJson(res, 403, { error: 'Forbidden' });
+      }
+
+      // 2. 当前工作区图片与样式
+      if (method === 'GET' && (pathname.startsWith('/img/') || pathname.startsWith('/assets/'))) {
+        if (!ws) return sendJson(res, 404, { error: '未选择工作区' });
+        const t = safeJoin(getWorkspacePaths(ws).publicDir, pathname.slice(1));
+        return t ? sendFile(res, t) : sendJson(res, 403, { error: 'Forbidden' });
+      }
+      if (method === 'GET' && pathname === '/api/blog-styles.css') {
+        if (ws && fs.existsSync(getWorkspacePaths(ws).globalCss)) {
+          const raw = fs.readFileSync(getWorkspacePaths(ws).globalCss, 'utf8')
+            .replace(/^@import\s+"tailwindcss";\s*/m, '')
+            .replace(/^@plugin\s+"@tailwindcss\/typography";\s*/m, '');
+          res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(raw);
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8' });
+        res.end('');
+        return;
+      }
+
+      // 3. 工作区管理 API
+      if (method === 'GET' && pathname === '/api/meta') {
+        const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
+        return sendJson(res, 200, {
+          version: pkg.version,
+          workspaceDir: ws || '',
+          workspaceName: ws ? path.basename(ws) : '未选择工作区',
+          workspaceValid: isValidBlogWorkspace(ws),
+        });
+      }
+      if (method === 'POST' && pathname === '/api/workspace') {
+        const body = await readJsonBody(req);
+        if (!body.dir || !fs.existsSync(body.dir)) return sendJson(res, 400, { error: '目录不存在' });
+        setWorkspace(path.resolve(body.dir));
+        return sendJson(res, 200, {
+          workspaceDir: getWorkspace(),
+          workspaceName: path.basename(getWorkspace()),
+          workspaceValid: isValidBlogWorkspace(getWorkspace()),
+        });
+      }
+
+      if (!ws) return sendJson(res, 400, { error: '请先点击顶部「📂 切换工作区」选择一个本地博客文件夹' });
+
+      // 4. 文章 API
+      if (method === 'GET' && pathname === '/api/posts') {
+        return sendJson(res, 200, { posts: listPosts(ws), stats: getPostStats(ws), sections: SECTIONS });
+      }
+      if (method === 'POST' && pathname === '/api/posts') {
+        const b = await readJsonBody(req);
+        if (!b.title?.trim()) return sendJson(res, 400, { error: '标题不能为空' });
+        return sendJson(res, 201, { post: createPost(ws, b) });
+      }
+      if (pathname.startsWith('/api/posts/')) {
+        const [rawName, action = ''] = pathname.slice('/api/posts/'.length).split('/');
+        const filename = path.basename(rawName);
+        if (!filename.endsWith('.md')) return sendJson(res, 400, { error: '无效文件名' });
+        if (method === 'POST' && action === 'open-typora') {
+          return sendJson(res, 200, openInTypora(path.join(getWorkspacePaths(ws).postsDir, filename)));
+        }
+        if (method === 'POST' && action === 'toggle-draft') return sendJson(res, 200, { draft: toggleDraft(ws, filename) });
+        if (method === 'POST' && action === 'toggle-sticky') return sendJson(res, 200, { sticky: toggleSticky(ws, filename) });
+        if (method === 'POST' && action === 'touch') return sendJson(res, 200, { updatedDate: refreshUpdatedDate(ws, filename) });
+        if (!action && method === 'GET') {
+          const post = getPostByFilename(ws, filename);
+          return post ? sendJson(res, 200, { post }) : sendJson(res, 404, { error: '文章不存在' });
+        }
+        if (!action && method === 'PUT') {
+          const b = await readJsonBody(req);
+          return sendJson(res, 200, { post: savePostByFilename(ws, filename, b) });
+        }
+        if (!action && method === 'DELETE') {
+          return deletePost(ws, filename) ? sendJson(res, 200, { deleted: true }) : sendJson(res, 404, { error: '不存在' });
+        }
+      }
+
+      // 5. 图库 & 友链 API
+      if (method === 'GET' && pathname === '/api/images') {
+        return sendJson(res, 200, { images: listImages(ws), details: listImagesWithUsage(ws) });
+      }
+      if (method === 'POST' && pathname === '/api/images/upload') {
+        const b = await readJsonBody(req);
+        const m = String(b.dataUrl || '').match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
+        if (!m) return sendJson(res, 400, { error: '无效图片数据' });
+        return sendJson(res, 201, await importImageBuffer(ws, { buffer: Buffer.from(m[1], 'base64'), originalName: b.filename || 'paste', preset: b.preset || 'cover' }));
+      }
+      if (method === 'DELETE' && pathname.startsWith('/api/images/')) {
+        return deleteImage(ws, pathname.slice('/api/images/'.length)) ? sendJson(res, 200, { deleted: true }) : sendJson(res, 404, { error: '不存在' });
+      }
+      if (method === 'GET' && pathname === '/api/friends') return sendJson(res, 200, { friends: listFriends(ws) });
+      if (method === 'POST' && pathname === '/api/friends') {
+        const b = await readJsonBody(req);
+        return sendJson(res, 201, { friend: addFriend(ws, b), friends: listFriends(ws) });
+      }
+      if (method === 'DELETE' && pathname.startsWith('/api/friends/')) {
+        const idx = Number(pathname.slice('/api/friends/'.length));
+        const removed = removeFriend(ws, idx);
+        return removed ? sendJson(res, 200, { removed, friends: listFriends(ws) }) : sendJson(res, 404, { error: '不存在' });
+      }
+
+      // 6. Git 与部署 API
+      if (method === 'GET' && pathname === '/api/git/status') {
+        return sendJson(res, 200, { ...getDetailedGitStatus(ws), history: getCommitHistory(ws, 12), latest: getLatestCommitInfo(ws) });
+      }
+      if (method === 'GET' && pathname === '/api/git/diff') {
+        return sendJson(res, 200, { diff: getFileDiff(ws, urlObj.searchParams.get('path') || '', urlObj.searchParams.get('staged') === '1') });
+      }
+      if (method === 'POST' && pathname === '/api/git/stage') { stageFile(ws, (await readJsonBody(req)).path); return sendJson(res, 200, getDetailedGitStatus(ws)); }
+      if (method === 'POST' && pathname === '/api/git/unstage') { unstageFile(ws, (await readJsonBody(req)).path); return sendJson(res, 200, getDetailedGitStatus(ws)); }
+      if (method === 'POST' && pathname === '/api/git/stage-all') { stageAll(ws); return sendJson(res, 200, getDetailedGitStatus(ws)); }
+      if (method === 'POST' && pathname === '/api/git/discard') { discardFile(ws, (await readJsonBody(req)).path); return sendJson(res, 200, getDetailedGitStatus(ws)); }
+      if (method === 'POST' && pathname === '/api/git/build') return sendJson(res, 200, runBuildCheck(ws));
+      if (method === 'POST' && pathname === '/api/git/commit') return sendJson(res, 200, commitChanges(ws, await readJsonBody(req)));
+      if (method === 'POST' && pathname === '/api/git/push') return sendJson(res, 200, pushChanges(ws, await readJsonBody(req)));
+      if (method === 'GET' && pathname === '/api/deploy/config') return sendJson(res, 200, getDeployConfig(ws));
+      if (method === 'POST' && pathname === '/api/deploy/remotes') {
+        const b = await readJsonBody(req);
+        return sendJson(res, 200, { remotes: addOrUpdateRemote(ws, b.name, b.url), config: getDeployConfig(ws) });
+      }
+      if (method === 'DELETE' && pathname.startsWith('/api/deploy/remotes/')) {
+        return sendJson(res, 200, { remotes: removeRemote(ws, pathname.slice('/api/deploy/remotes/'.length)), config: getDeployConfig(ws) });
+      }
+      if (method === 'POST' && pathname === '/api/deploy/github-workflow') return sendJson(res, 200, toggleGithubWorkflow(ws, Boolean((await readJsonBody(req)).enable)));
+      if (method === 'POST' && pathname === '/api/deploy/vercel-config') return sendJson(res, 200, toggleVercelConfig(ws, Boolean((await readJsonBody(req)).enable)));
+
+      if (method === 'POST' && pathname === '/api/preview/start') {
+        const { astroBin } = getWorkspacePaths(ws);
+        if (!fs.existsSync(astroBin)) return sendJson(res, 400, { error: '当前工作区未安装 Astro' });
+        if (!previewProc || previewProc.killed) {
+          previewProc = spawn(process.execPath, [astroBin, 'dev', '--port', '4321'], { cwd: ws, stdio: 'ignore', env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' } });
+          previewProc.on('exit', () => { previewProc = null; });
+          await new Promise((r) => setTimeout(r, 1400));
+        }
+        return sendJson(res, 200, { url: 'http://localhost:4321' });
+      }
+
+      // 7. AI 助手 API（动态读取当前工作区 .env.local）
+      const wsEnv = loadWorkspaceEnv(ws);
+      const serverKey = (wsEnv.DEEPSEEK_API_KEY || wsEnv.AI_API_KEY || '').trim();
+
+      if (method === 'GET' && pathname === '/api/ai/config-status') {
+        return sendJson(res, 200, {
+          hasServerKey: Boolean(serverKey),
+          defaultBaseUrl: (wsEnv.AI_BASE_URL || 'https://api.deepseek.com/v1').trim(),
+          defaultModel: (wsEnv.AI_MODEL || 'deepseek-chat').trim(),
+        });
+      }
+      if (method === 'GET' && pathname === '/api/ai/ollama/status') {
+        return sendJson(res, 200, await checkOllama(urlObj.searchParams.get('baseUrl') || 'http://127.0.0.1:11434'));
+      }
+      if (method === 'POST' && pathname === '/api/ai/chat') {
+        const b = await readJsonBody(req);
+        const provider = b.provider || 'deepseek';
+        const base = String(b.baseUrl || wsEnv.AI_BASE_URL || 'https://api.deepseek.com/v1').trim();
+        const model = String(b.model || wsEnv.AI_MODEL || 'deepseek-chat').trim();
+        if (provider !== 'ollama' && !serverKey) return sendJson(res, 400, { error: '当前工作区 .env.local 未配置 DEEPSEEK_API_KEY' });
+        const headers = { 'Content-Type': 'application/json' };
+        if (provider !== 'ollama' && serverKey) headers.Authorization = `Bearer ${serverKey}`;
+        const up = await fetch(`${base.replace(/\/+$/, '')}/chat/completions`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ model, messages: b.messages, temperature: 0.7 }),
+        });
+        const text = await up.text();
+        if (!up.ok) return sendJson(res, up.status, { error: `模型接口报错 (${up.status}): ${text.slice(0, 300)}` });
+        return sendJson(res, 200, { reply: JSON.parse(text)?.choices?.[0]?.message?.content || '' });
+      }
+      if (method === 'POST' && pathname === '/api/ai/commit-message') {
+        const b = await readJsonBody(req);
+        const provider = b.provider || 'deepseek';
+        const base = String(b.baseUrl || wsEnv.AI_BASE_URL || 'https://api.deepseek.com/v1').trim();
+        const model = String(b.model || wsEnv.AI_MODEL || 'deepseek-chat').trim();
+        if (provider !== 'ollama' && !serverKey) return sendJson(res, 400, { error: '当前工作区 .env.local 未配置 DEEPSEEK_API_KEY' });
+        const ctx = getCommitDiffContext(ws, 4000);
+        if (!ctx) return sendJson(res, 400, { error: '当前没有可总结的 Git 变更' });
+        const headers = { 'Content-Type': 'application/json' };
+        if (provider !== 'ollama' && serverKey) headers.Authorization = `Bearer ${serverKey}`;
+        const up = await fetch(`${base.replace(/\/+$/, '')}/chat/completions`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model,
+            temperature: 0.3,
+            messages: [
+              { role: 'system', content: '你是 Git 提交说明生成器。严格输出单行 Conventional Commits：英文前缀 + 冒号空格 + 简洁中文说明（如 content: 新增文章、feat: 新增功能、fix: 修复问题），不超过 50 字，无引号无解释。' },
+              { role: 'user', content: ctx },
+            ],
+          }),
+        });
+        const text = await up.text();
+        if (!up.ok) return sendJson(res, up.status, { error: `模型接口报错 (${up.status}): ${text.slice(0, 300)}` });
+        const msg = (JSON.parse(text)?.choices?.[0]?.message?.content || '').trim().split(/\r?\n/)[0].replace(/^["'`]+|["'`]+$/g, '').trim();
+        return sendJson(res, 200, { message: msg });
+      }
+
+      sendJson(res, 404, { error: 'API 不存在' });
+    } catch (err) {
+      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, port: addr.port, close: () => { previewProc?.kill(); server.close(); } });
+    });
+  });
+}
