@@ -28,15 +28,15 @@
     'note-success': (sel) => `\n<div class="note-box note-success">\n  <strong>✅ 结论</strong>：${sel || '在这里输入成功结论或要点...'}\n</div>\n`,
     'mark-yellow': (sel) => `<span class="mark-yellow">${sel || '重点高亮'}</span>`,
     heimu: (sel) => `<span class="heimu" title="你知道的太多了">${sel || '这是一条黑幕剧透/吐槽'}</span>`,
-    quot: (sel) => `\n<div class="quot-box">${sel || '无需多言，星之驿站 yyds！'}</div>\n`,
+    quot: (sel) => `\n<div class="quot-box">${sel || '写下你想引用的名言或金句...'}</div>\n`,
     okr: () => `\n<div class="okr-card">\n  <div style="font-weight:700;margin-bottom:0.35rem;">🎯 阶段目标</div>\n  <div style="display:flex;justify-content:space-between;font-size:0.82rem;margin-bottom:0.3rem;">\n    <span><strong>KR1</strong>：完成核心里程碑</span>\n    <span style="color:#22c55e;font-weight:600;">60%</span>\n  </div>\n  <div class="okr-bar"><div class="okr-bar-fill" style="width:60%;"></div></div>\n  <ul style="margin:0.5rem 0 0;font-size:0.86rem;">\n    <li>✅ 已完成事项</li>\n    <li>⬜ 待完成事项</li>\n  </ul>\n</div>\n`,
-    'link-card': () => `\n<a class="link-card" href="https://blog.stlinosuke.top" target="_blank" rel="noopener noreferrer">\n  <div>\n    <div style="font-weight:600;color:var(--text-p1);">链接标题</div>\n    <div style="font-size:0.75rem;color:var(--text-p3);margin-top:0.2rem;">https://blog.stlinosuke.top</div>\n  </div>\n  <span style="color:var(--theme);font-weight:700;">↗</span>\n</a>\n`,
+    'link-card': () => `\n<a class="link-card" href="https://example.com" target="_blank" rel="noopener noreferrer">\n  <div>\n    <div style="font-weight:600;color:var(--text-p1);">链接标题</div>\n    <div style="font-size:0.75rem;color:var(--text-p3);margin-top:0.2rem;">https://example.com</div>\n  </div>\n  <span style="color:var(--theme);font-weight:700;">↗</span>\n</a>\n`,
     fold: (sel) => `\n<details class="fold-box">\n  <summary>点击展开隐藏内容</summary>\n  <p style="margin-top:0.65rem;">${sel || '这里是被折叠的详细内容...'}</p>\n</details>\n`,
     timeline: () => `\n<div class="timeline">\n  <div class="timeline-item">\n    <div class="timeline-date">2026-12-26</div>\n    <div>第一条时间轴记录内容...</div>\n  </div>\n  <div class="timeline-item">\n    <div class="timeline-date">2026-12-27</div>\n    <div>第二条时间轴记录内容...</div>\n  </div>\n</div>\n`,
     tabs: () => `\n<div class="tab-group">\n  <div class="tab-nav">\n    <button type="button" class="tab-btn is-active">选项一</button>\n    <button type="button" class="tab-btn">选项二</button>\n  </div>\n  <div class="tab-panel is-active">这里是选项一的内容。</div>\n  <div class="tab-panel">这里是选项二的内容。</div>\n</div>\n`,
     gallery: () => `\n<div class="gallery-grid">\n  <img src="/img/mzk.webp" alt="图1" />\n  <img src="/img/BG1.webp" alt="图2" />\n</div>\n`,
     badge: (sel) => `<span class="badge badge-green">${sel || '推荐'}</span>`,
-    button: (sel) => `<a class="btn-link" href="https://blog.stlinosuke.top" target="_blank" rel="noopener noreferrer">${sel || '点击跳转'} ↗</a>`,
+    button: (sel) => `<a class="btn-link" href="https://example.com" target="_blank" rel="noopener noreferrer">${sel || '点击跳转'} ↗</a>`,
     kbd: (sel) => `<kbd>${sel || 'Ctrl'}</kbd>`,
     compare: () => `\n<div class="compare-grid">\n  <div class="compare-card">\n    <strong>👍 优点 / 方案 A</strong>\n    <p>写下方案 A 的特点...</p>\n  </div>\n  <div class="compare-card">\n    <strong>🤔 缺点 / 方案 B</strong>\n    <p>写下方案 B 的特点...</p>\n  </div>\n</div>\n`,
     'game-card': () => `\n<div class="game-card">\n  <img class="game-card-cover" src="/img/ProjectSekai.webp" alt="游戏封面" />\n  <div>\n    <div class="game-card-title">\n      <span>Project SEKAI</span>\n      <span class="badge badge-orange">音游</span>\n      <span class="badge badge-green">持续游玩中</span>\n    </div>\n    <div class="game-card-score">★★★★★ 9.5 / 10</div>\n    <p class="game-card-desc">写下一句话锐评或通关感想...</p>\n  </div>\n</div>\n`,
@@ -254,7 +254,7 @@
       title: 'Stellar 名言大引号',
       tag: 'div',
       cls: 'quot-box',
-      fields: [{ name: 'text', label: '名言内容', type: 'textarea', placeholder: '无需多言，星之驿站 yyds！' }],
+      fields: [{ name: 'text', label: '名言内容', type: 'textarea', placeholder: '写下你想引用的名言或金句...' }],
       extract: (el) => ({ text: el.textContent.trim() }),
       render: (v) => `<div class="quot-box">${escapeHtml(v.text || '')}</div>`,
     },
@@ -276,7 +276,7 @@
         };
       },
       render(v) {
-        const url = v.url || 'https://blog.stlinosuke.top';
+        const url = v.url || 'https://example.com';
         const sub = v.subtitle || url.replace(/^https?:\/\//, '');
         return `<a class="link-card" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">\n  <div>\n    <div style="font-weight:600;color:var(--text-p1);">${escapeHtml(v.title || '链接标题')}</div>\n    <div style="font-size:0.75rem;color:var(--text-p3);margin-top:0.2rem;">${escapeHtml(sub)}</div>\n  </div>\n  <span style="color:var(--theme);font-weight:700;">↗</span>\n</a>`;
       },
@@ -1151,7 +1151,7 @@
     const model = $('ai-model').value.trim();
     if (!baseUrl || !model) return alert('请填写 Base URL 和模型名');
     if (provider !== 'ollama' && !serverHasAiKey) {
-      return alert('请先在项目根目录新建 .env.local（可复制 .env.example）并填入 DEEPSEEK_API_KEY，然后重启 npm run studio');
+      return alert('请先在当前工作区根目录新建 .env.local 并填入 DEEPSEEK_API_KEY，然后重新加载工作区');
     }
 
     const mode = options.mode || 'chat'; // 'chat' | 'selection' | 'article'
@@ -1163,7 +1163,7 @@
     state.lastAiTarget = targetRange ? { range: targetRange, text: targetText } : null;
 
     const systemPrompt =
-      '你是个人博客「HoshinoHotel | 星之驿站」的内置写作助手。规则：1）如果用户是在自由提问（如询问你是谁、问技术问题、聊想法），请直接自然、简短地回答问题，不要擅自续写或重写整篇博客文章；2）如果用户要求润色/改写/扩写/排版某段文本，请直接输出改写后的结果；3）如需使用博客专属样式，必须使用标准 HTML 标签（如 <div class="note-box">...</div>、<span class="mark-yellow">...</span>、<span class="heimu">...</span>、<div class="quot-box">...</div>），严禁使用 ::: ... ::: 容器语法。';
+      '你是 Astro 博客桌面工作台 HoshinoStudio 的内置写作助手。规则：1）如果用户是在自由提问（如询问你是谁、问技术问题、聊想法），请直接自然、简短地回答问题，不要擅自续写或重写整篇博客文章；2）如果用户要求润色/改写/扩写/排版某段文本，请直接输出改写后的结果；3）如需使用博客专属样式，必须使用标准 HTML 标签（如 <div class="note-box">...</div>、<span class="mark-yellow">...</span>、<span class="heimu">...</span>、<div class="quot-box">...</div>），严禁使用 ::: ... ::: 容器语法。';
 
     let userContent = instruction;
     if (mode === 'selection' && targetText) {
@@ -1485,7 +1485,7 @@
       setStatus('🚀 正在推送到远程仓库...');
       try {
         await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote: 'origin', pushTags: true }) });
-        setStatus('🚀 推送成功！Vercel 正在自动部署到 https://blog.stlinosuke.top');
+        setStatus('🚀 推送成功！远程仓库已更新');
         await loadPublishCenter();
       } catch (err) {
         setStatus(`❌ 推送失败`);
@@ -1527,7 +1527,7 @@
       const map = {
         polish: '润色内容，修正病句错别字，保持轻松博客口语风，只输出 Markdown：',
         meta: '生成 1 句吸引人的简介（25字内）和 3~5 个标签：',
-        style: '改写成星之驿站专属 HTML 样式（必须用标准 HTML 如 <div class="note-box">，禁止使用 ::: 语法）：',
+        style: '改写成博客专属 HTML 样式（必须用标准 HTML 如 <div class="note-box">，禁止使用 ::: 语法）：',
         latex: '转换成规范 KaTeX LaTeX 公式（行内 $...$，块级 $$...$$）：',
       };
       b.addEventListener('click', () => askAi(map[b.dataset.aiAction], { mode: 'article' }));

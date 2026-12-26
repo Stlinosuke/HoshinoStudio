@@ -5,6 +5,9 @@ All notable changes to **HoshinoStudio Desktop** will be documented in this file
 
 ## [1.0.0] - 2026-12-26 [by Gemini]
 
+### Changed
+- 开源发布前全面清理源码中残留的个人工作区路径、默认作者名与个人域名硬编码，并将 `CHATLOG.md` 移出 Git 跟踪仅保留本地。
+
 ### Added
 - 正式从个人博客仓库独立拆分，成立 **HoshinoStudio Desktop** 独立 Electron 桌面端工程。
 - **Windows 11 亚克力磨砂 + 液态玻璃 UI**：主窗口启用系统级 `backgroundMaterial: 'acrylic'`，搭配半透明液态玻璃卡片与明暗主题切换。

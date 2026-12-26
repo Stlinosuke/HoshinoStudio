@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startBridgeServer } from '../server/bridge.mjs';
-import { isValidBlogWorkspace } from '../core/workspace.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,9 +21,6 @@ function loadSavedWorkspace() {
     const data = JSON.parse(fs.readFileSync(getConfigPath(), 'utf8'));
     if (data.workspaceDir && fs.existsSync(data.workspaceDir)) return data.workspaceDir;
   } catch {}
-  // 首次启动时自动探测同级目录中是否存在 Astro 博客目录
-  const siblingDefault = path.resolve(__dirname, '..', '..', 'HoshinoHotel');
-  if (isValidBlogWorkspace(siblingDefault)) return siblingDefault;
   return '';
 }
 

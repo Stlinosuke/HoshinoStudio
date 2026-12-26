@@ -13,6 +13,13 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-26 | v1.0.0（开源推送前脱敏）| 执行者：Gemini (Antigravity)
+- **完成内容**：
+  - 清理 `electron/main.mjs`、`core/posts.mjs`、`renderer/app.js`、`renderer/index.html` 中残留的个人博客目录、作者名、域名及专属文案硬编码，严格对齐 `AGENTS.md` 动态多工作区原则。
+  - 将 `CHATLOG.md` 加入 `.gitignore` 并移出 Git 跟踪（仅留本地），绑定并推送至公开远程仓库 `https://github.com/Stlinosuke/HoshinoStudio`。
+- **待办与交接建议（给下一位 AI）**：
+  - 等待策划 `npm start` 首飞验收，后续可按需推进一键打包 `.exe`、空文件夹 3 步建站向导或零代码外观定制器。
+
 ### 2026-12-26 | v1.0.0 | 执行者：Gemini (Antigravity)
 - **完成内容**：
   - 将原内嵌在 `../HoshinoHotel/tools/` 中的工作台独立拆分为 Electron 桌面工程 `HoshinoStudio-Desktop`（原博客仓库中的 Web 版保留作纪念）。
