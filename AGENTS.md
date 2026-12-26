@@ -19,7 +19,7 @@
 - **进程安全隔离**：BrowserWindow 必须启用 `contextIsolation: true`、`nodeIntegration: false`，渲染进程仅通过 `electron/preload.cjs` 暴露的受控 `window.hoshinoDesktop` API 与主进程通信。
 - **动态多工作区原则**：严禁在代码中硬编码单一博客路径（如 `HoshinoHotel`）或个人用户名！所有核心引擎函数必须从当前激活的 `workspaceDir` 动态解析目录，且执行任何文件读写/删除前必须校验目标路径位于 `workspaceDir` 内部（防路径穿越）。
 - **密钥与文章资产保护**：
-  - AI API Key 仅从**当前打开的工作区根目录 `.env.local`** 读取（存于主进程内存，绝不写入浏览器 `localStorage`，绝不下发给渲染进程）。
+  - AI API Key 统一存于**管理器目录的 `.env.local`**（开发期为 `HoshinoStudio-Desktop/.env.local`，已加入 `.gitignore`；打包后为 Electron `userData/.env.local`，并向下兼容读取工作区 `.env.local`），仅存于主进程内存，绝不写入浏览器 `localStorage`，绝不下发给渲染进程。
   - 修改桌面端代码时，未经明确允许，禁止修改用户工作区 `src/content/posts/` 下的文章资产。
 
 ---
@@ -42,17 +42,21 @@ HoshinoStudio-Desktop/
 ├── README.md               # 启动与功能说明
 ├── package.json            # 依赖与启动脚本
 ├── electron/
-│   ├── main.mjs            # Electron 主进程（Win11 磨砂窗口 / 原生右键菜单 / 工作区选择 / IPC）
-│   └── preload.cjs         # 安全预加载桥（contextBridge 暴露桌面原生能力）
+│   ├── main.mjs            # Electron 主进程（无边框磨砂窗口 / 置顶固定 / 多工作区配置 / 原生右键菜单 / IPC）
+│   ├── preload.cjs         # 安全预加载桥（contextBridge 暴露窗口控制与桌面原生能力）
+│   ├── icon.svg            # 高对比度任务栏图标源图
+│   └── icon.png            # 窗口与任务栏应用图标
 ├── core/                   # 动态多工作区核心引擎（所有函数接收 workspaceDir）
 │   ├── workspace.mjs       # 工作区路径校验、.env.local 读取、Typora 启动
 │   ├── posts.mjs           # 文章读写 / Front-matter / 字数统计
 │   ├── images.mjs          # sharp 自动压 WebP / 图片引用扫描
 │   ├── friends.mjs         # friends.json 读写
-│   └── git.mjs             # 可视化 Git Diff / Stage / Commit / Push / AI Diff 摘要
+│   └── git.mjs             # 可视化 Git 分支管理 / 垂直时间线 / Diff / Stage / Commit / Push / Revert / Reset
 ├── server/
 │   └── bridge.mjs          # 内嵌于主进程的 127.0.0.1 本地 HTTP 桥（零外部端口暴露，随机空闲端口）
-└── renderer/               # 液态玻璃五合一前端界面
+└── renderer/               # FlClash 简约磨砂 / 液态玻璃多视图桌面前端
+    ├── assets/logo.svg     # 原创单色镂空应用内品牌图标
+    ├── i18n.js             # 简中 / 繁中 / English 多语言字典
     ├── index.html
     ├── studio.css
     └── app.js

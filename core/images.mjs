@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import sharp from 'sharp';
 import { getWorkspacePaths } from './workspace.mjs';
+
+let sharpLoader = null;
+async function getSharp() {
+  if (!sharpLoader) sharpLoader = (await import('sharp')).default;
+  return sharpLoader;
+}
 
 const PRESETS = {
   cover: { maxWidth: 1600, quality: 82 },
@@ -57,6 +62,7 @@ export async function importImageBuffer(workspaceDir, { buffer, originalName = '
   const cfg = PRESETS[preset] || PRESETS.cover;
 
   const beforeKB = Math.max(1, Math.round(buffer.length / 1024));
+  const sharp = await getSharp();
   await sharp(buffer).resize({ width: cfg.maxWidth, withoutEnlargement: true }).webp({ quality: cfg.quality }).toFile(outPath);
   const afterKB = Math.max(1, Math.round(fs.statSync(outPath).size / 1024));
   const webPath = `/img/${outFile}`;

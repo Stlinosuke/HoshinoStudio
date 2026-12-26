@@ -121,13 +121,168 @@ export function discardFile(workspaceDir, filePath) {
   if (res.status !== 0) throw new Error(res.stderr || '还原失败');
 }
 
-export function getCommitHistory(workspaceDir, limit = 12) {
-  const res = runGit(workspaceDir, ['log', '-n', String(limit), '--pretty=format:%h\t%ad\t%d\t%s', '--date=short']);
+export function getCommitHistory(workspaceDir, limit = 25) {
+  const res = runGit(workspaceDir, [
+    'log',
+    '-n',
+    String(limit),
+    '--date=format:%Y-%m-%d %H:%M',
+    '--pretty=format:%H%x1f%h%x1f%ad%x1f%ar%x1f%an%x1f%D%x1f%s%x1f%b%x1e',
+  ]);
   if (res.status !== 0) return [];
-  return res.stdout.split(/\r?\n/).filter(Boolean).map((line) => {
-    const [hash, date, refs, ...msg] = line.split('\t');
-    return { hash, date, refs: (refs || '').trim(), message: msg.join('\t') };
-  });
+  return res.stdout
+    .split('\x1e')
+    .map((r) => r.trim())
+    .filter(Boolean)
+    .map((rec) => {
+      const [fullHash = '', hash = '', date = '', relDate = '', author = '', refs = '', subject = '', body = ''] = rec.split('\x1f');
+      return {
+        fullHash: fullHash.trim(),
+        hash: hash.trim(),
+        date: date.trim(),
+        relDate: relDate.trim(),
+        author: author.trim(),
+        refs: refs.trim(),
+        subject: subject.trim(),
+        body: body.trim(),
+        message: subject.trim(),
+      };
+    });
+}
+
+export function getCommitDetails(workspaceDir, hash) {
+  const cleanHash = String(hash || '').trim();
+  if (!/^[0-9a-fA-F]{4,40}$/.test(cleanHash)) throw new Error('无效的 Commit Hash');
+  const metaRes = runGit(workspaceDir, [
+    'show',
+    '-s',
+    '--date=format:%Y-%m-%d %H:%M',
+    '--pretty=format:%H%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%D%x1f%s%x1f%b',
+    cleanHash,
+  ]);
+  if (metaRes.status !== 0) throw new Error(metaRes.stderr || '读取 Commit 详情失败');
+  const [fullHash = '', shortHash = '', author = '', email = '', date = '', refs = '', subject = '', body = ''] = metaRes.stdout.split('\x1f');
+
+  const filesRes = runGit(workspaceDir, ['show', '--name-status', '--format=', cleanHash]);
+  const files = (filesRes.stdout || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split(/\t+/);
+      return { status: parts[0] || 'M', path: parts.slice(1).join(' -> ') };
+    });
+
+  const statRes = runGit(workspaceDir, ['show', '--shortstat', '--format=', cleanHash]);
+  return {
+    fullHash: fullHash.trim(),
+    hash: shortHash.trim(),
+    author: author.trim(),
+    email: email.trim(),
+    date: date.trim(),
+    refs: refs.trim(),
+    subject: subject.trim(),
+    body: body.trim(),
+    summaryStat: (statRes.stdout || '').trim(),
+    files,
+  };
+}
+
+export function listBranches(workspaceDir) {
+  const currentRes = runGit(workspaceDir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (currentRes.status !== 0) return { current: '', local: [], remote: [] };
+  const current = currentRes.stdout.trim();
+  const localRes = runGit(workspaceDir, ['branch', '--format=%(refname:short)%09%(HEAD)%09%(upstream:short)']);
+  const local = (localRes.stdout || '')
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const [name = '', head = '', upstream = ''] = line.split('\t');
+      return { name: name.trim(), isCurrent: head.trim() === '*', upstream: upstream.trim() };
+    });
+  const remoteRes = runGit(workspaceDir, ['branch', '-r', '--format=%(refname:short)']);
+  const remote = (remoteRes.stdout || '')
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => s && !s.includes('->') && !s.endsWith('/HEAD'));
+  return { current, local, remote };
+}
+
+export function checkoutBranch(workspaceDir, branchName) {
+  const clean = String(branchName || '').trim();
+  if (!clean || clean.startsWith('-') || !/^[A-Za-z0-9._\/-]+$/.test(clean)) throw new Error('分支名不合法');
+  const branches = listBranches(workspaceDir);
+  const isLocal = branches.local.some((b) => b.name === clean);
+  let res;
+  if (isLocal) {
+    res = runGit(workspaceDir, ['checkout', clean]);
+  } else if (branches.remote.includes(clean)) {
+    const shortName = clean.replace(/^[^/]+\//, '');
+    const localExists = branches.local.some((b) => b.name === shortName);
+    res = localExists ? runGit(workspaceDir, ['checkout', shortName]) : runGit(workspaceDir, ['checkout', '-t', clean]);
+  } else {
+    res = runGit(workspaceDir, ['checkout', clean]);
+  }
+  if (res.status !== 0) throw new Error(res.stderr || res.stdout || '切换分支失败');
+  return listBranches(workspaceDir);
+}
+
+export function createBranch(workspaceDir, name, startPoint = '') {
+  const cleanName = String(name || '').trim();
+  if (!cleanName || cleanName.startsWith('-') || !/^[A-Za-z0-9._\/-]+$/.test(cleanName)) throw new Error('新分支名不合法');
+  const args = ['checkout', '-b', cleanName];
+  if (startPoint && String(startPoint).trim()) {
+    const cleanStart = String(startPoint).trim();
+    if (cleanStart.startsWith('-') || !/^[A-Za-z0-9._\/-]+$/.test(cleanStart)) throw new Error('起点提交不合法');
+    args.push(cleanStart);
+  }
+  const res = runGit(workspaceDir, args);
+  if (res.status !== 0) throw new Error(res.stderr || res.stdout || '创建分支失败');
+  return listBranches(workspaceDir);
+}
+
+export function deleteBranch(workspaceDir, name, force = false) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName || cleanName.startsWith('-') || !/^[A-Za-z0-9._\/-]+$/.test(cleanName)) throw new Error('分支名不合法');
+  const res = runGit(workspaceDir, ['branch', force ? '-D' : '-d', cleanName]);
+  if (res.status !== 0) throw new Error(res.stderr || res.stdout || '删除分支失败');
+  return listBranches(workspaceDir);
+}
+
+export function fetchRemote(workspaceDir, remote = 'origin') {
+  const clean = String(remote || 'origin').trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(clean)) throw new Error('Remote 名称不合法');
+  const res = runGit(workspaceDir, ['fetch', '--prune', clean]);
+  if (res.status !== 0) throw new Error(res.stderr || res.stdout || 'git fetch 失败');
+  return { output: (res.stdout + res.stderr).trim() || 'Fetch 完成', branches: listBranches(workspaceDir) };
+}
+
+export function pullBranch(workspaceDir, remote = 'origin') {
+  const clean = String(remote || 'origin').trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(clean)) throw new Error('Remote 名称不合法');
+  const res = runGit(workspaceDir, ['pull', clean]);
+  if (res.status !== 0) throw new Error(res.stderr || res.stdout || 'git pull 失败');
+  return { output: (res.stdout + res.stderr).trim() || 'Pull 完成' };
+}
+
+export function revertCommit(workspaceDir, hash) {
+  const cleanHash = String(hash || '').trim();
+  if (!/^[0-9a-fA-F]{4,40}$/.test(cleanHash)) throw new Error('无效的 Commit Hash');
+  const res = runGit(workspaceDir, ['revert', '--no-edit', cleanHash]);
+  if (res.status !== 0) {
+    runGit(workspaceDir, ['revert', '--abort']);
+    throw new Error(res.stderr || res.stdout || '回滚提交存在冲突，已自动取消回滚');
+  }
+  return { output: (res.stdout + res.stderr).trim() || '已创建回滚提交' };
+}
+
+export function resetToCommit(workspaceDir, hash, mode = 'soft') {
+  const cleanHash = String(hash || '').trim();
+  if (!/^[0-9a-fA-F]{4,40}$/.test(cleanHash)) throw new Error('无效的 Commit Hash');
+  const safeMode = mode === 'mixed' ? 'mixed' : 'soft';
+  const res = runGit(workspaceDir, ['reset', `--${safeMode}`, cleanHash]);
+  if (res.status !== 0) throw new Error(res.stderr || res.stdout || '重置提交失败');
+  return { output: (res.stdout + res.stderr).trim() || `已重置到 ${cleanHash}` };
 }
 
 export function getLatestCommitInfo(workspaceDir) {
@@ -184,8 +339,13 @@ export function commitChanges(workspaceDir, { message, tag = '', stageAllFiles =
   return { commitOut: commit.stdout.trim(), tagCreated };
 }
 
-export function pushChanges(workspaceDir, { remote = 'origin', pushTags = true } = {}) {
-  const args = ['push', remote];
+export function pushChanges(workspaceDir, { remote = 'origin', branch = '', pushTags = true } = {}) {
+  const cleanRemote = String(remote || 'origin').trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(cleanRemote)) throw new Error('Remote 名称不合法');
+  const args = ['push', '-u', cleanRemote];
+  if (branch && /^[A-Za-z0-9._\/-]+$/.test(String(branch).trim())) {
+    args.push(String(branch).trim());
+  }
   if (pushTags) args.push('--follow-tags');
   const push = runGit(workspaceDir, args);
   if (push.status !== 0) throw new Error(push.stderr || push.stdout || 'git push 失败');

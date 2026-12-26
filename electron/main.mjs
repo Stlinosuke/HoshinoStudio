@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startBridgeServer } from '../server/bridge.mjs';
 import { isValidBlogWorkspace } from '../core/workspace.mjs';
@@ -11,37 +13,127 @@ const PRELOAD_PATH = path.join(__dirname, 'preload.cjs');
 
 let mainWindow = null;
 let bridge = null;
-let currentWorkspace = '';
+let configState = { workspaces: [], activeWorkspaceId: '' };
 
 function getConfigPath() {
   return path.join(app.getPath('userData'), 'hoshino-studio-config.json');
 }
 
-function loadSavedWorkspace() {
+function loadConfig() {
   try {
-    const data = JSON.parse(fs.readFileSync(getConfigPath(), 'utf8'));
-    if (data.workspaceDir && fs.existsSync(data.workspaceDir)) return data.workspaceDir;
+    const raw = JSON.parse(fs.readFileSync(getConfigPath(), 'utf8'));
+    if (Array.isArray(raw.workspaces)) {
+      const valid = raw.workspaces.filter((w) => w && w.dir && fs.existsSync(w.dir));
+      const activeId = valid.some((w) => w.id === raw.activeWorkspaceId)
+        ? raw.activeWorkspaceId
+        : valid[0]?.id || '';
+      configState = { workspaces: valid, activeWorkspaceId: activeId };
+      return;
+    }
+    // 兼容旧版单工作区配置
+    if (raw.workspaceDir && fs.existsSync(raw.workspaceDir)) {
+      const id = crypto.randomBytes(4).toString('hex');
+      configState = {
+        workspaces: [{ id, name: path.basename(raw.workspaceDir), dir: raw.workspaceDir }],
+        activeWorkspaceId: id,
+      };
+      persistConfig();
+      return;
+    }
   } catch {}
-  // 首次启动时自动探测同级目录中是否存在 Astro 博客目录
-  const siblingDefault = path.resolve(__dirname, '..', '..', 'HoshinoHotel');
-  if (isValidBlogWorkspace(siblingDefault)) return siblingDefault;
-  return '';
+  configState = { workspaces: [], activeWorkspaceId: '' };
 }
 
-function saveWorkspace(dir) {
-  currentWorkspace = dir;
+function persistConfig() {
   try {
-    fs.writeFileSync(getConfigPath(), JSON.stringify({ workspaceDir: dir }, null, 2), 'utf8');
+    fs.writeFileSync(getConfigPath(), JSON.stringify(configState, null, 2), 'utf8');
   } catch {}
+}
+
+function getActiveWorkspaceObj() {
+  return configState.workspaces.find((w) => w.id === configState.activeWorkspaceId) || null;
+}
+
+const workspaceManager = {
+  list() {
+    return {
+      workspaces: configState.workspaces.map((w) => ({
+        ...w,
+        exists: fs.existsSync(w.dir),
+        valid: isValidBlogWorkspace(w.dir),
+      })),
+      activeWorkspaceId: configState.activeWorkspaceId,
+    };
+  },
+  getActiveDir() {
+    const active = getActiveWorkspaceObj();
+    return active && fs.existsSync(active.dir) ? active.dir : '';
+  },
+  getActiveName() {
+    const active = getActiveWorkspaceObj();
+    return active ? active.name : '';
+  },
+  addOrActivate(dir, customName = '') {
+    const resolved = path.resolve(dir);
+    if (!fs.existsSync(resolved)) throw new Error('目录不存在');
+    const existing = configState.workspaces.find((w) => path.resolve(w.dir).toLowerCase() === resolved.toLowerCase());
+    if (existing) {
+      if (customName && customName.trim()) existing.name = customName.trim();
+      configState.activeWorkspaceId = existing.id;
+    } else {
+      const id = crypto.randomBytes(4).toString('hex');
+      configState.workspaces.push({ id, name: (customName || '').trim() || path.basename(resolved), dir: resolved });
+      configState.activeWorkspaceId = id;
+    }
+    persistConfig();
+    return this.list();
+  },
+  activate(id) {
+    const target = configState.workspaces.find((w) => w.id === id);
+    if (!target) throw new Error('工作区不存在');
+    if (!fs.existsSync(target.dir)) throw new Error('该工作区目录在磁盘上已不存在');
+    configState.activeWorkspaceId = target.id;
+    persistConfig();
+    return this.list();
+  },
+  rename(id, name) {
+    const clean = String(name || '').trim();
+    if (!clean) throw new Error('工作区名称不能为空');
+    const target = configState.workspaces.find((w) => w.id === id);
+    if (!target) throw new Error('工作区不存在');
+    target.name = clean;
+    persistConfig();
+    return this.list();
+  },
+  remove(id) {
+    configState.workspaces = configState.workspaces.filter((w) => w.id !== id);
+    if (configState.activeWorkspaceId === id) {
+      configState.activeWorkspaceId = configState.workspaces[0]?.id || '';
+    }
+    persistConfig();
+    return this.list();
+  },
+};
+
+function emitWindowState() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('window:stateChanged', {
+    maximized: mainWindow.isMaximized(),
+    alwaysOnTop: mainWindow.isAlwaysOnTop(),
+  });
 }
 
 function createWindow(port) {
+  const iconPath = path.join(__dirname, 'icon.png');
   mainWindow = new BrowserWindow({
-    width: 1420,
-    height: 880,
+    width: 1440,
+    height: 900,
     minWidth: 1024,
     minHeight: 680,
+    show: false,
+    frame: false,
     title: 'HoshinoStudio Desktop',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#00000000',
     backgroundMaterial: process.platform === 'win32' ? 'acrylic' : undefined,
     autoHideMenuBar: true,
@@ -52,6 +144,15 @@ function createWindow(port) {
       sandbox: false,
     },
   });
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+    emitWindowState();
+  });
+
+  mainWindow.on('maximize', emitWindowState);
+  mainWindow.on('unmaximize', emitWindowState);
+  mainWindow.on('always-on-top-changed', emitWindowState);
 
   mainWindow.loadURL(`http://127.0.0.1:${port}/`);
   if (process.argv.includes('--dev')) {
@@ -64,16 +165,61 @@ function createWindow(port) {
   });
 }
 
-// 1. 原生文件夹选择对话框（多工作区切换）
+// 1. 窗口控制 IPC（自绘 FlClash 风格悬浮控制按钮 + 置顶固定）
+ipcMain.handle('window:getState', () => ({
+  maximized: mainWindow ? mainWindow.isMaximized() : false,
+  alwaysOnTop: mainWindow ? mainWindow.isAlwaysOnTop() : false,
+}));
+ipcMain.on('window:minimize', () => mainWindow?.minimize());
+ipcMain.on('window:maximizeToggle', () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  else mainWindow.maximize();
+  emitWindowState();
+});
+ipcMain.on('window:close', () => mainWindow?.close());
+ipcMain.handle('window:setAlwaysOnTop', (_, flag) => {
+  if (!mainWindow) return false;
+  mainWindow.setAlwaysOnTop(Boolean(flag));
+  emitWindowState();
+  return mainWindow.isAlwaysOnTop();
+});
+
+// 2. 工作区与文件对话框 IPC
 ipcMain.handle('workspace:pick', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
     title: '选择博客工作区文件夹',
     properties: ['openDirectory'],
-    defaultPath: currentWorkspace || path.resolve(__dirname, '..', '..'),
+    defaultPath: workspaceManager.getActiveDir() || path.resolve(__dirname, '..', '..'),
   });
   if (res.canceled || !res.filePaths[0]) return null;
-  saveWorkspace(res.filePaths[0]);
-  return currentWorkspace;
+  workspaceManager.addOrActivate(res.filePaths[0]);
+  return workspaceManager.getActiveDir();
+});
+
+ipcMain.handle('dialog:pickImage', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: '选择自定义背景图片',
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+  });
+  if (res.canceled || !res.filePaths[0]) return null;
+  const fp = res.filePaths[0];
+  const stat = fs.statSync(fp);
+  if (stat.size > 20 * 1024 * 1024) throw new Error('图片不能超过 20MB');
+  const outPath = path.join(app.getPath('userData'), 'custom-bg.webp');
+  try {
+    const sharp = (await import('sharp')).default;
+    // 一次性预处理为轻量 1920px WebP + 极轻度柔化，运行时零全屏模糊开销
+    await sharp(fp)
+      .resize({ width: 1920, withoutEnlargement: true })
+      .blur(1.2)
+      .webp({ quality: 84 })
+      .toFile(outPath);
+  } catch {
+    fs.copyFileSync(fp, outPath);
+  }
+  return `/api/custom-bg?t=${Date.now()}`;
 });
 
 ipcMain.handle('shell:openExternal', async (_, url) => {
@@ -82,7 +228,39 @@ ipcMain.handle('shell:openExternal', async (_, url) => {
   }
 });
 
-// 2. 系统原生右键菜单（编辑区 & 预览区通用）
+ipcMain.handle('shell:openPath', async (_, targetPath) => {
+  const target = targetPath || workspaceManager.getActiveDir();
+  if (typeof target === 'string' && target && fs.existsSync(target)) {
+    await shell.openPath(target);
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle('shell:showInFolder', async (_, targetPath) => {
+  if (typeof targetPath === 'string' && targetPath && fs.existsSync(targetPath)) {
+    shell.showItemInFolder(targetPath);
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle('shell:openWithSystem', async (_, targetPath) => {
+  if (typeof targetPath !== 'string' || !targetPath || !fs.existsSync(targetPath)) return false;
+  if (process.platform === 'win32') {
+    const child = spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', targetPath], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.unref();
+    return true;
+  }
+  await shell.openPath(targetPath);
+  return true;
+});
+
+// 3. 系统原生右键菜单（简洁现代术语，无多余 Emoji）
 ipcMain.on('context-menu:show', (event, payload = {}) => {
   const { hasSelection = false, source = 'editor' } = payload;
   const send = (action, arg) => event.sender.send('context-menu:action', { action, arg, source });
@@ -91,45 +269,45 @@ ipcMain.on('context-menu:show', (event, payload = {}) => {
     ...(hasSelection
       ? [
           {
-            label: '✨ AI 写作助手',
+            label: 'AI 写作助手',
             submenu: [
-              { label: '✨ 润色选中文本', click: () => send('ai', 'polish') },
-              { label: '✨ 扩写选中文本', click: () => send('ai', 'expand') },
-              { label: '✨ 精简选中文本', click: () => send('ai', 'shorten') },
+              { label: '润色选中文本', click: () => send('ai', 'polish') },
+              { label: '扩写选中文本', click: () => send('ai', 'expand') },
+              { label: '精简选中文本', click: () => send('ai', 'shorten') },
               { type: 'separator' },
-              { label: '💬 针对选中片段提问', click: () => send('ai', 'ask') },
+              { label: '在 AI 对话中提问', click: () => send('ai', 'ask') },
             ],
           },
           {
-            label: '🎨 行内排版样式',
+            label: '行内排版',
             submenu: [
-              { label: '加粗 (**...**)', click: () => send('format', 'bold') },
-              { label: '斜体 (*...*)', click: () => send('format', 'italic') },
-              { label: '下划线 (<u>...</u>)', click: () => send('format', 'underline') },
-              { label: '删除线 (~~...~~)', click: () => send('format', 'strike') },
-              { label: '行内代码 (`...`)', click: () => send('format', 'code') },
+              { label: '加粗', click: () => send('format', 'bold') },
+              { label: '斜体', click: () => send('format', 'italic') },
+              { label: '下划线', click: () => send('format', 'underline') },
+              { label: '删除线', click: () => send('format', 'strike') },
+              { label: '行内代码', click: () => send('format', 'code') },
               { type: 'separator' },
-              { label: '🖍 荧光黄高亮', click: () => send('format', 'mark') },
-              { label: '🕶 黑幕刮刮乐', click: () => send('format', 'heimu') },
+              { label: '高亮标记', click: () => send('format', 'mark') },
+              { label: '剧透遮罩', click: () => send('format', 'heimu') },
             ],
           },
           { type: 'separator' },
         ]
       : []),
     {
-      label: '＋ 插入博客组件',
+      label: '插入组件',
       submenu: [
-        { label: '💡 彩色提示框', click: () => send('builder', 'note') },
-        { label: '🎮 游戏记录卡片', click: () => send('builder', 'game-card') },
-        { label: '🔗 精美外链卡片', click: () => send('builder', 'link-card') },
-        { label: '🎯 OKR 进度卡片', click: () => send('builder', 'okr') },
-        { label: '💬 名言大引号', click: () => send('builder', 'quot') },
-        { label: '📂 折叠面板', click: () => send('builder', 'fold') },
-        { label: '⚖ 双栏对比卡片', click: () => send('builder', 'compare') },
+        { label: '提示框', click: () => send('builder', 'note') },
+        { label: '引用块', click: () => send('builder', 'quot') },
+        { label: '外链卡片', click: () => send('builder', 'link-card') },
+        { label: '折叠块', click: () => send('builder', 'fold') },
+        { label: '双栏对比', click: () => send('builder', 'compare') },
+        { label: '进度卡片', click: () => send('builder', 'okr') },
+        { label: '评分卡片', click: () => send('builder', 'game-card') },
         { type: 'separator' },
-        { label: '🕒 时间轴', click: () => send('snippet', 'timeline') },
-        { label: '🗂 标签页切换', click: () => send('snippet', 'tabs') },
-        { label: '🖼️ 多图画廊', click: () => send('snippet', 'gallery') },
+        { label: '时间轴', click: () => send('snippet', 'timeline') },
+        { label: '标签页', click: () => send('snippet', 'tabs') },
+        { label: '画廊', click: () => send('snippet', 'gallery') },
       ],
     },
     { type: 'separator' },
@@ -143,10 +321,15 @@ ipcMain.on('context-menu:show', (event, payload = {}) => {
 });
 
 app.whenReady().then(async () => {
-  currentWorkspace = loadSavedWorkspace();
+  loadConfig();
+  const userDataDir = app.getPath('userData');
+  const appEnvDir = app.isPackaged ? userDataDir : path.resolve(__dirname, '..');
   bridge = await startBridgeServer({
-    getWorkspace: () => currentWorkspace,
-    setWorkspace: (dir) => saveWorkspace(dir),
+    getWorkspace: () => workspaceManager.getActiveDir(),
+    setWorkspace: (dir) => workspaceManager.addOrActivate(dir),
+    workspaceManager,
+    userDataDir,
+    appEnvDir,
   });
   createWindow(bridge.port);
 
