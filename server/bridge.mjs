@@ -77,17 +77,30 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-function sendFile(res, filePath, cacheable = false) {
+function sendFile(req, res, filePath, cacheMode = 'no-store') {
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     res.writeHead(404);
     res.end('Not Found');
     return;
   }
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, {
-    'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': cacheable ? 'public, max-age=86400' : 'no-store',
-  });
+  const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+  if (cacheMode === true || cacheMode === 'immutable') {
+    headers['Cache-Control'] = 'public, max-age=86400';
+  } else if (cacheMode === 'revalidate') {
+    const stat = fs.statSync(filePath);
+    const etag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
+    headers['ETag'] = etag;
+    headers['Cache-Control'] = 'public, max-age=300';
+    if (req?.headers?.['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+  } else {
+    headers['Cache-Control'] = 'no-store';
+  }
+  res.writeHead(200, headers);
   fs.createReadStream(filePath).pipe(res);
 }
 
@@ -129,7 +142,15 @@ async function checkOllama(baseUrl = 'http://127.0.0.1:11434') {
   }
 }
 
-export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager = null, userDataDir = '', appEnvDir = '' }) {
+export function startBridgeServer({
+  getWorkspace,
+  setWorkspace,
+  workspaceManager = null,
+  userDataDir = '',
+  appEnvDir = '',
+  logger = null,
+  onDebugToggle = null,
+}) {
   let previewProc = null;
   let previewWorkspace = '';
   const resolvedAppEnvDir = appEnvDir || APP_ROOT;
@@ -162,31 +183,39 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
   }
 
   const server = http.createServer(async (req, res) => {
+    const reqStart = Date.now();
+    const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+    const pathname = decodeURIComponent(urlObj.pathname);
+    const method = req.method || 'GET';
+    if (pathname.startsWith('/api/') && pathname !== '/api/debug/log') {
+      res.once('finish', () => {
+        if (!logger?.isEnabled()) return;
+        const level = res.statusCode >= 500 ? 'ERROR' : res.statusCode >= 400 ? 'WARN' : 'INFO';
+        logger.log(level, 'api', `${method} ${pathname}${urlObj.search} -> ${res.statusCode} (${Date.now() - reqStart}ms)`);
+      });
+    }
     try {
       const ws = getWorkspace();
-      const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
-      const pathname = decodeURIComponent(urlObj.pathname);
-      const method = req.method || 'GET';
 
       // 1. 静态界面与离线依赖
-      if (method === 'GET' && pathname === '/') return sendFile(res, path.join(RENDERER_DIR, 'index.html'));
+      if (method === 'GET' && pathname === '/') return sendFile(req, res, path.join(RENDERER_DIR, 'index.html'));
       if (method === 'GET' && pathname.startsWith('/studio/')) {
         const t = safeJoin(RENDERER_DIR, pathname.slice('/studio/'.length));
-        return t ? sendFile(res, t) : sendJson(res, 403, { error: 'Forbidden' });
+        return t ? sendFile(req, res, t) : sendJson(res, 403, { error: 'Forbidden' });
       }
       if (method === 'GET' && pathname === '/vendor/marked.js') {
-        return sendFile(res, fs.existsSync(MARKED_UMD) ? MARKED_UMD : MARKED_MIN, true);
+        return sendFile(req, res, fs.existsSync(MARKED_UMD) ? MARKED_UMD : MARKED_MIN, 'immutable');
       }
       if (method === 'GET' && pathname.startsWith('/vendor/katex/')) {
         const t = safeJoin(KATEX_DIST, pathname.slice('/vendor/katex/'.length));
-        return t ? sendFile(res, t, true) : sendJson(res, 403, { error: 'Forbidden' });
+        return t ? sendFile(req, res, t, 'immutable') : sendJson(res, 403, { error: 'Forbidden' });
       }
       if (method === 'GET' && pathname.startsWith('/vendor/codemirror/')) {
         const t = safeJoin(CODEMIRROR_ROOT, pathname.slice('/vendor/codemirror/'.length));
-        return t ? sendFile(res, t, true) : sendJson(res, 403, { error: 'Forbidden' });
+        return t ? sendFile(req, res, t, 'immutable') : sendJson(res, 403, { error: 'Forbidden' });
       }
       if (method === 'GET' && pathname === '/api/custom-bg') {
-        if (customBgPath && fs.existsSync(customBgPath)) return sendFile(res, customBgPath, false);
+        if (customBgPath && fs.existsSync(customBgPath)) return sendFile(req, res, customBgPath, 'revalidate');
         res.writeHead(404);
         res.end('No Custom Background');
         return;
@@ -196,11 +225,36 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
         return sendJson(res, 200, { cleared: true });
       }
 
-      // 2. 当前工作区图片与样式
+      // 1.5 调试日志 API
+      if (method === 'GET' && pathname === '/api/debug/config') {
+        return sendJson(res, 200, logger ? logger.getStatus() : { enabled: false, logDir: '', logFile: '', files: [] });
+      }
+      if (method === 'POST' && pathname === '/api/debug/config') {
+        const b = await readJsonBody(req);
+        const enabled = Boolean(b.enabled);
+        if (logger) {
+          logger.setEnabled(enabled, { workspace: ws || '' });
+        }
+        onDebugToggle?.(enabled);
+        return sendJson(res, 200, logger ? logger.getStatus() : { enabled, logDir: '', logFile: '', files: [] });
+      }
+      if (method === 'POST' && pathname === '/api/debug/log') {
+        const b = await readJsonBody(req, 256 * 1024);
+        if (logger?.isEnabled()) {
+          logger.log(b.level || 'INFO', b.scope || 'renderer', b.message || '', b.meta);
+        }
+        return sendJson(res, 200, { ok: true });
+      }
+      if (method === 'DELETE' && pathname === '/api/debug/logs') {
+        const removed = logger ? logger.clearLogs() : 0;
+        return sendJson(res, 200, { removed, ...(logger ? logger.getStatus() : {}) });
+      }
+
+      // 2. 当前工作区图片与样式（图片按 ETag + 短期缓存，避免打字重绘闪烁）
       if (method === 'GET' && (pathname.startsWith('/img/') || pathname.startsWith('/assets/'))) {
         if (!ws) return sendJson(res, 404, { error: '未选择工作区' });
         const t = safeJoin(getWorkspacePaths(ws).publicDir, pathname.slice(1));
-        return t ? sendFile(res, t) : sendJson(res, 403, { error: 'Forbidden' });
+        return t ? sendFile(req, res, t, 'revalidate') : sendJson(res, 403, { error: 'Forbidden' });
       }
       if (method === 'GET' && pathname === '/api/blog-styles.css') {
         if (ws && fs.existsSync(getWorkspacePaths(ws).globalCss)) {
@@ -402,6 +456,11 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
           latest: getLatestCommitInfo(ws),
         });
       }
+      if (method === 'GET' && pathname === '/api/git/history') {
+        const ref = urlObj.searchParams.get('ref') || '';
+        const limit = Math.min(100, Math.max(1, Number(urlObj.searchParams.get('limit') || 25) || 25));
+        return sendJson(res, 200, { ref, history: getCommitHistory(ws, limit, ref) });
+      }
       if (method === 'GET' && pathname === '/api/git/branches') return sendJson(res, 200, listBranches(ws));
       if (method === 'POST' && pathname === '/api/git/branches/checkout') {
         return sendJson(res, 200, { branches: checkoutBranch(ws, (await readJsonBody(req)).branch) });
@@ -476,7 +535,12 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
             stdio: ['ignore', 'pipe', 'pipe'],
             env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
           });
-          previewProc.on('exit', () => { previewProc = null; });
+          previewProc.stdout?.on('data', (chunk) => logger?.info('preview', chunk.toString('utf8').trim()));
+          previewProc.stderr?.on('data', (chunk) => logger?.warn('preview', chunk.toString('utf8').trim()));
+          previewProc.on('exit', (code) => {
+            logger?.info('preview', `预览服务已退出 (code=${code})`);
+            previewProc = null;
+          });
           await waitForPreviewReady(previewProc, targetUrl, 20000);
         }
         return sendJson(res, 200, { url: 'http://localhost:4321', ready: true });
@@ -556,7 +620,9 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
 
       sendJson(res, 404, { error: 'API 不存在' });
     } catch (err) {
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+      const message = err instanceof Error ? err.message : String(err);
+      logger?.error('api', `${method} ${pathname} 异常: ${message}`, err instanceof Error ? err.stack : undefined);
+      sendJson(res, 500, { error: message });
     }
   });
 

@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld('hoshinoDesktop', {
   windowMinimize: () => ipcRenderer.send('window:minimize'),
   windowMaximizeToggle: () => ipcRenderer.send('window:maximizeToggle'),
   windowClose: () => ipcRenderer.send('window:close'),
+  confirmClose: () => ipcRenderer.send('window:confirm-close'),
+  onRequestClose: (cb) => {
+    ipcRenderer.removeAllListeners('window:request-close');
+    ipcRenderer.on('window:request-close', () => cb());
+  },
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('window:setAlwaysOnTop', Boolean(flag)),
   getWindowState: () => ipcRenderer.invoke('window:getState'),
   setListWidth: width => ipcRenderer.invoke('window:setListWidth', width),

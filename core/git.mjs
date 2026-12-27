@@ -57,6 +57,8 @@ export function getDetailedGitStatus(workspaceDir) {
     return { available: false, uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
   }
   const branch = runGit(workspaceDir, ['branch', '--show-current']).stdout.trim() || 'HEAD';
+  const upstreamRes = runGit(workspaceDir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
+  const upstream = upstreamRes.status === 0 ? upstreamRes.stdout.trim() : '';
   const ahead = runGit(workspaceDir, ['rev-list', '--count', '@{upstream}..HEAD']);
   const files = res.stdout
     .split(/\r?\n/)
@@ -74,7 +76,7 @@ export function getDetailedGitStatus(workspaceDir) {
         untracked,
       };
     });
-  return { available: true, branch, files, ahead: ahead.status === 0 ? Number(ahead.stdout.trim()) : null };
+  return { available: true, branch, upstream, files, ahead: ahead.status === 0 ? Number(ahead.stdout.trim()) : null };
 }
 
 export function getFileDiff(workspaceDir, filePath, staged = false) {
@@ -124,23 +126,44 @@ export function discardFile(workspaceDir, filePath) {
   if (res.status !== 0) throw new Error(res.stderr || '还原失败');
 }
 
-export function getCommitHistory(workspaceDir, limit = 25) {
-  const res = runGit(workspaceDir, [
-    'log',
+export function getCommitHistory(workspaceDir, limit = 25, ref = '') {
+  const cleanRef = String(ref || '').trim();
+  const args = ['log'];
+  if (cleanRef) {
+    if (cleanRef.startsWith('-') || !/^[A-Za-z0-9._\/@-]+$/.test(cleanRef)) return [];
+    const check = runGit(workspaceDir, ['rev-parse', '--verify', '--quiet', cleanRef]);
+    if (check.status !== 0) return [];
+    args.push(cleanRef);
+  }
+  args.push(
     '-n',
     String(limit),
     '--date=format:%Y-%m-%d %H:%M',
-    '--pretty=format:%H%x1f%h%x1f%ad%x1f%ar%x1f%an%x1f%D%x1f%s%x1f%b%x1e',
-  ]);
+    '--pretty=format:%H%x1f%h%x1f%ad%x1f%ar%x1f%an%x1f%D%x1f%s%x1f%b%x1e'
+  );
+  const res = runGit(workspaceDir, args);
   if (res.status !== 0) return [];
+
+  const unpushedSet = new Set();
+  if (!cleanRef) {
+    const up = runGit(workspaceDir, ['rev-list', '@{upstream}..HEAD']);
+    if (up.status === 0) {
+      for (const line of up.stdout.split(/\r?\n/)) {
+        const h = line.trim();
+        if (h) unpushedSet.add(h);
+      }
+    }
+  }
+
   return res.stdout
     .split('\x1e')
     .map((r) => r.trim())
     .filter(Boolean)
     .map((rec) => {
       const [fullHash = '', hash = '', date = '', relDate = '', author = '', refs = '', subject = '', body = ''] = rec.split('\x1f');
+      const cleanFull = fullHash.trim();
       return {
-        fullHash: fullHash.trim(),
+        fullHash: cleanFull,
         hash: hash.trim(),
         date: date.trim(),
         relDate: relDate.trim(),
@@ -149,6 +172,7 @@ export function getCommitHistory(workspaceDir, limit = 25) {
         subject: subject.trim(),
         body: body.trim(),
         message: subject.trim(),
+        unpushed: unpushedSet.has(cleanFull),
       };
     });
 }

@@ -2,6 +2,7 @@ node_modules/
 dist/
 release/
 out/
+debug/
 *.log
 .DS_Store
 Thumbs.db

@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startBridgeServer } from '../server/bridge.mjs';
 import { isValidBlogWorkspace } from '../core/workspace.mjs';
+import { createDebugLogger } from '../core/logger.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +24,8 @@ function parseGlassOptions(value) {
 
 let mainWindow = null;
 let bridge = null;
+let logger = null;
+let forceClosing = false;
 let configState = { workspaces: [], activeWorkspaceId: '' };
 
 function getConfigPath() {
@@ -41,6 +44,7 @@ function loadConfig() {
       if (MATERIALS.has(raw.material)) configState.material = raw.material;
       if (validListWidth(raw.listWidth)) configState.listWidth = raw.listWidth;
       configState.glass = parseGlassOptions(raw.glass);
+      configState.debugLogging = Boolean(raw.debugLogging);
       return;
     }
     // 兼容旧版单工作区配置
@@ -164,18 +168,28 @@ function createWindow(port) {
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
     emitWindowState();
+    logger?.info('window', '主窗口就绪并显示');
+  });
+
+  mainWindow.on('close', (event) => {
+    if (forceClosing || !mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+    event.preventDefault();
+    mainWindow.webContents.send('window:request-close');
   });
 
   mainWindow.webContents.on('will-prevent-unload', (event) => {
-    const choice = dialog.showMessageBoxSync(mainWindow, {
-      type: 'warning',
-      message: '当前文章尚未保存完毕，确定放弃更改并离开吗？',
-      buttons: ['继续编辑', '放弃更改'],
-      defaultId: 0,
-      cancelId: 0,
-    });
-    // Electron 在此事件上用 preventDefault 允许继续关闭或刷新。
-    if (choice === 1) event.preventDefault();
+    // 统一由渲染进程页内玻璃弹窗确认，不再弹出 Windows 原生白框
+    if (forceClosing) event.preventDefault();
+  });
+  mainWindow.webContents.on('render-process-gone', (_, details) => {
+    logger?.error('window', '渲染进程异常退出', details);
+  });
+  mainWindow.webContents.on('did-fail-load', (_, code, desc, url) => {
+    logger?.error('window', '页面加载失败', { code, desc, url });
+  });
+  mainWindow.on('closed', () => {
+    forceClosing = false;
+    mainWindow = null;
   });
   mainWindow.on('maximize', emitWindowState);
   mainWindow.on('unmaximize', emitWindowState);
@@ -227,6 +241,12 @@ ipcMain.on('window:maximizeToggle', () => {
   emitWindowState();
 });
 ipcMain.on('window:close', () => mainWindow?.close());
+ipcMain.on('window:confirm-close', (event) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame) return;
+  forceClosing = true;
+  logger?.info('window', '用户确认关闭主窗口');
+  mainWindow?.close();
+});
 ipcMain.handle('window:setAlwaysOnTop', (_, flag) => {
   if (!mainWindow) return false;
   mainWindow.setAlwaysOnTop(Boolean(flag));
@@ -293,8 +313,17 @@ function managerEnvDir() {
   return app.isPackaged ? app.getPath('userData') : path.resolve(__dirname, '..');
 }
 
+function appInstallDir() {
+  return app.isPackaged ? path.dirname(app.getPath('exe')) : path.resolve(__dirname, '..');
+}
+
 ipcMain.handle('shell:openPath', async (event, target) => {
   if (event.senderFrame !== mainWindow?.webContents.mainFrame || typeof target !== 'string') return false;
+  const logDir = logger?.getLogDir();
+  if (logDir && target === logDir) {
+    const ensured = logger.ensureLogDir();
+    return !(await shell.openPath(ensured));
+  }
   const known = [managerEnvDir(), path.join(managerEnvDir(), '.env.local'), ...configState.workspaces.map(w => w.dir)];
   if (!known.includes(target) && !validArticle(event, target)) return false;
   return !(await shell.openPath(target));
@@ -386,13 +415,37 @@ app.whenReady().then(async () => {
   loadConfig();
   const userDataDir = app.getPath('userData');
   const appEnvDir = managerEnvDir();
+  logger = createDebugLogger({
+    baseDir: appInstallDir(),
+    fallbackDir: userDataDir,
+    enabled: Boolean(configState.debugLogging),
+  });
+  process.on('uncaughtException', (err) => {
+    logger?.error('main', '未捕获异常', { message: err?.message, stack: err?.stack });
+  });
+  process.on('unhandledRejection', (reason) => {
+    logger?.error('main', '未处理的 Promise 拒绝', { reason: String(reason) });
+  });
+  logger.info('main', '应用启动', {
+    version: app.getVersion(),
+    platform: process.platform,
+    node: process.version,
+    electron: process.versions.electron,
+    logDir: logger.getLogDir(),
+  });
   bridge = await startBridgeServer({
     getWorkspace: () => workspaceManager.getActiveDir(),
     setWorkspace: (dir) => workspaceManager.addOrActivate(dir),
     workspaceManager,
     userDataDir,
     appEnvDir,
+    logger,
+    onDebugToggle: (enabled) => {
+      configState.debugLogging = Boolean(enabled);
+      persistConfig();
+    },
   });
+  logger.info('bridge', '本地桥接服务已启动', { port: bridge.port });
   createWindow(bridge.port);
 
   app.on('activate', () => {
@@ -401,6 +454,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
+  logger?.info('main', '所有窗口已关闭，退出应用');
   bridge?.close();
   if (process.platform !== 'darwin') app.quit();
 });

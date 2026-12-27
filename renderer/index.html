@@ -531,7 +531,13 @@
 
           <div class="card" style="margin-bottom:14px;">
             <div class="card-head">
-              <strong data-i18n="publish.timeline">提交历史</strong>
+              <div class="git-history-head-left">
+                <strong data-i18n="publish.timeline">提交历史</strong>
+                <div class="mode-switch git-history-switch" id="git-history-scope" role="group" aria-label="提交历史视角">
+                  <button type="button" class="mode-btn is-active" data-history-scope="local" data-i18n="publish.localHistory">本地</button>
+                  <button type="button" class="mode-btn" data-history-scope="remote" id="git-remote-history-btn" data-i18n="publish.remoteHistory">远程</button>
+                </div>
+              </div>
               <span id="git-history-count" class="muted"></span>
             </div>
             <div id="git-history-list" class="git-timeline"></div>
@@ -936,7 +942,29 @@
             </div>
           </div>
 
-          <!-- 分组 5：关于 -->
+          <!-- 分组 5：调试 -->
+          <div class="settings-section-title" data-i18n="settings.secDebug">调试</div>
+          <div class="settings-group">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <strong data-i18n="settings.debugLog">后台调试日志</strong>
+                <span id="debug-log-desc" class="muted" data-i18n="settings.debugLogDesc">记录后台请求、Git 与异常日志，默认保存至软件目录/debug/logs</span>
+              </div>
+              <input id="setting-debug-logging" type="checkbox" class="fl-switch" />
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <strong data-i18n="settings.debugPath">日志目录</strong>
+                <span id="debug-log-path" class="muted">debug/logs</span>
+              </div>
+              <div class="env-actions">
+                <button id="setting-open-log-dir" type="button" class="btn btn-soft" data-i18n="settings.openLogDir">打开日志目录</button>
+                <button id="setting-clear-logs" type="button" class="btn btn-soft" data-i18n="settings.clearLogs">清空日志</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 分组 6：关于 -->
           <div class="settings-section-title" data-i18n="settings.secAbout">关于</div>
           <div class="settings-group">
             <div class="settings-row">
@@ -1034,8 +1062,8 @@
       <form method="dialog">
         <label for="dialog-value" id="dialog-label"></label>
         <input id="dialog-value" type="text" class="search-input" autocomplete="off" autofocus>
-        <div><button type="button" id="dialog-cancel" class="btn btn-soft" data-i18n="common.cancel"></button>
-        <button class="btn btn-primary" value="ok" data-i18n="common.confirm"></button></div>
+        <div class="dialog-actions"><button type="button" id="dialog-cancel" class="btn btn-soft" data-i18n="common.cancel"></button>
+        <button id="dialog-ok" class="btn btn-primary" value="ok" data-i18n="common.confirm"></button></div>
       </form>
     </dialog>
     <script src="/vendor/codemirror/lib/codemirror.js"></script>

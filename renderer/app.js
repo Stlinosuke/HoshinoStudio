@@ -23,6 +23,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     sortBy: localStorage.getItem('hoshino-studio-sort-by') || 'updated',
     sortDesc: localStorage.getItem('hoshino-studio-sort-dir') !== 'asc',
     selectedDiffFile: '',
+    historyScope: 'local',
+    historyRemoteRef: '',
+    upstream: '',
+    deployConfig: null,
+    debugEnabled: false,
+    debugLogDir: '',
     lastAiReply: '',
     lastAiTarget: null,
     chatMessages: [],
@@ -64,11 +70,37 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     statusTimer = setTimeout(() => { bar.hidden = true; }, 3600);
   }
 
-  // Electron 不支持 window.prompt，且原生 window.confirm 在 Windows 下会导致输入框失焦锁死，统一用页内 <dialog> 处理。
+  function reportDebugLog(level, scope, message, meta) {
+    if (!state.debugEnabled) return;
+    fetch('/api/debug/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level, scope, message, meta }),
+    }).catch(() => {});
+  }
+
+  // Electron 不支持 window.prompt，且原生 window.confirm/alert 在 Windows 无边框窗口下风格割裂且易触发失焦，统一用页内玻璃 <dialog> 处理。
+  function resetDialogChrome() {
+    const input = $('dialog-value');
+    const cancelBtn = $('dialog-cancel');
+    const okBtn = $('dialog-ok');
+    if (input) input.hidden = false;
+    if (cancelBtn) {
+      cancelBtn.hidden = false;
+      cancelBtn.textContent = t('common.cancel');
+    }
+    if (okBtn) {
+      okBtn.textContent = t('common.confirm');
+      okBtn.classList.remove('btn-danger');
+      okBtn.classList.add('btn-primary');
+    }
+  }
+
   function askText(label, initial = '') {
     const dialog = $('text-dialog');
     const input = $('dialog-value');
     if (dialog.open) return Promise.resolve(null);
+    resetDialogChrome();
     $('dialog-label').textContent = label;
     input.hidden = false;
     input.disabled = false;
@@ -76,7 +108,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     input.value = initial;
     dialog.returnValue = '';
     return new Promise((resolve) => {
-      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' ? input.value : null), { once: true });
+      dialog.addEventListener('close', () => {
+        const ok = dialog.returnValue === 'ok';
+        const val = input.value;
+        resetDialogChrome();
+        resolve(ok ? val : null);
+      }, { once: true });
       dialog.showModal();
       input.focus();
       input.select();
@@ -89,26 +126,62 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
   }
 
-  function askConfirm(message) {
+  function askConfirm(message, opts = {}) {
     const dialog = $('text-dialog');
     const input = $('dialog-value');
+    const cancelBtn = $('dialog-cancel');
+    const okBtn = $('dialog-ok');
     if (dialog.open) return Promise.resolve(false);
+    resetDialogChrome();
     $('dialog-label').textContent = message;
     input.hidden = true;
     input.value = '';
+    if (opts.cancelText && cancelBtn) cancelBtn.textContent = opts.cancelText;
+    if (opts.okText && okBtn) okBtn.textContent = opts.okText;
+    if (opts.danger && okBtn) {
+      okBtn.classList.remove('btn-primary');
+      okBtn.classList.add('btn-danger');
+    }
     dialog.returnValue = '';
     return new Promise((resolve) => {
       dialog.addEventListener('close', () => {
-        input.hidden = false;
-        resolve(dialog.returnValue === 'ok');
+        const ok = dialog.returnValue === 'ok';
+        resetDialogChrome();
+        resolve(ok);
       }, { once: true });
       dialog.showModal();
-      dialog.querySelector('button[value="ok"]')?.focus();
+      (opts.danger ? cancelBtn : okBtn)?.focus();
+    });
+  }
+
+  function showNotice(message, okText = '') {
+    const dialog = $('text-dialog');
+    const input = $('dialog-value');
+    const cancelBtn = $('dialog-cancel');
+    const okBtn = $('dialog-ok');
+    if (dialog.open) {
+      setStatus(message);
+      return Promise.resolve();
+    }
+    resetDialogChrome();
+    $('dialog-label').textContent = message;
+    input.hidden = true;
+    input.value = '';
+    if (cancelBtn) cancelBtn.hidden = true;
+    if (okBtn) okBtn.textContent = okText || t('common.confirm');
+    dialog.returnValue = '';
+    return new Promise((resolve) => {
+      dialog.addEventListener('close', () => {
+        resetDialogChrome();
+        resolve();
+      }, { once: true });
+      dialog.showModal();
+      okBtn?.focus();
     });
   }
 
   async function canLeave() {
-    return !state.saving && (!state.dirty || await askConfirm('当前文章有未保存的更改，确定放弃吗？'));
+    return !state.saving && (!state.dirty || await askConfirm('当前文章有未保存的更改，确定放弃吗？', { okText: '放弃更改', cancelText: '继续编辑', danger: true }));
   }
   function escapeHtml(str) {
     return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -204,7 +277,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     cmEditor.on('change', () => {
       if (suppressChange) return;
       markDirty(true);
-      updatePreview();
+      schedulePreview();
       checkSlashTrigger();
     });
 
@@ -721,7 +794,126 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     };
   }
 
+  let previewDebounceTimer = 0;
+  function schedulePreview() {
+    clearTimeout(previewDebounceTimer);
+    previewDebounceTimer = setTimeout(() => {
+      previewDebounceTimer = 0;
+      updatePreview();
+    }, 80);
+  }
+
+  function normalizeBlockHtml(html) {
+    return String(html || '')
+      .replace(/\sdata-pv-block="\d+"/g, '')
+      .replace(/\sdata-media="\d+"/g, '');
+  }
+
+  function syncBlockIndices(targetNode, freshNode) {
+    if (targetNode.nodeType !== 1 || freshNode.nodeType !== 1) return;
+    if (freshNode.hasAttribute('data-pv-block')) {
+      targetNode.setAttribute('data-pv-block', freshNode.getAttribute('data-pv-block'));
+    } else {
+      targetNode.removeAttribute('data-pv-block');
+    }
+    const oldMedias = targetNode.querySelectorAll('.preview-media[data-media]');
+    const newMedias = freshNode.querySelectorAll('.preview-media[data-media]');
+    if (oldMedias.length === newMedias.length) {
+      for (let i = 0; i < oldMedias.length; i++) {
+        oldMedias[i].setAttribute('data-media', newMedias[i].getAttribute('data-media'));
+      }
+    }
+  }
+
+  function patchPreviewDom(previewEl, html) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    const newNodes = [...tpl.content.childNodes];
+
+    // 1. 建立旧顶层块指纹池（忽略块/媒体索引，插入段落时后续图片块可直接原节点复用零闪烁）
+    const oldNodes = [...previewEl.childNodes];
+    const pool = new Map();
+    const loadedImgs = new Map();
+    for (const node of oldNodes) {
+      const key = node.__pvNormKey;
+      if (key) {
+        if (!pool.has(key)) pool.set(key, []);
+        pool.get(key).push(node);
+      }
+      if (node.nodeType === 1) {
+        const imgs = node.tagName === 'IMG' ? [node] : [...node.querySelectorAll('img')];
+        for (const img of imgs) {
+          const src = img.getAttribute('src');
+          if (src && img.complete && img.naturalWidth > 0) {
+            if (!loadedImgs.has(src)) loadedImgs.set(src, []);
+            loadedImgs.get(src).push(img);
+          }
+        }
+      }
+    }
+
+    const reused = new Set();
+    const resolved = newNodes.map((fresh) => {
+      const raw = fresh.nodeType === 1 ? fresh.outerHTML : fresh.textContent || '';
+      const normKey = fresh.nodeType === 1 ? `E:${normalizeBlockHtml(raw)}` : `T:${raw}`;
+      const bucket = pool.get(normKey);
+      if (bucket && bucket.length) {
+        const existing = bucket.shift();
+        syncBlockIndices(existing, fresh);
+        reused.add(existing);
+        return existing;
+      }
+      fresh.__pvNormKey = normKey;
+      return fresh;
+    });
+
+    // 2. 对发生变化的块，从被淘汰旧节点中挽救同 src 已解码 <img>，彻底杜绝打字闪图
+    const availableImgs = new Map();
+    for (const [src, list] of loadedImgs.entries()) {
+      const free = list.filter((img) => {
+        let cur = img;
+        while (cur && cur.parentNode !== previewEl) cur = cur.parentNode;
+        return !cur || !reused.has(cur);
+      });
+      if (free.length) availableImgs.set(src, free);
+    }
+    for (const node of resolved) {
+      if (reused.has(node) || node.nodeType !== 1) continue;
+      const imgs = node.tagName === 'IMG' ? [node] : [...node.querySelectorAll('img')];
+      for (const freshImg of imgs) {
+        const src = freshImg.getAttribute('src');
+        const freeList = src && availableImgs.get(src);
+        if (!freeList || !freeList.length) continue;
+        const oldImg = freeList.shift();
+        for (const attr of [...oldImg.attributes]) {
+          if (attr.name !== 'src' && !freshImg.hasAttribute(attr.name)) oldImg.removeAttribute(attr.name);
+        }
+        for (const attr of [...freshImg.attributes]) {
+          if (attr.name !== 'src') oldImg.setAttribute(attr.name, attr.value);
+        }
+        freshImg.replaceWith(oldImg);
+      }
+    }
+
+    // 3. 最小化移动/插入，未变化节点留在原地不动
+    let cursor = previewEl.firstChild;
+    for (const node of resolved) {
+      if (node === cursor) {
+        cursor = cursor.nextSibling;
+      } else {
+        previewEl.insertBefore(node, cursor);
+      }
+    }
+    while (cursor) {
+      const next = cursor.nextSibling;
+      cursor.remove();
+      cursor = next;
+    }
+  }
+
   function updatePreview() {
+    clearTimeout(previewDebounceTimer);
+    previewDebounceTimer = 0;
     const md = getEditorValue();
     const title = $('title-input').value || '未命名文章';
     const desc = $('meta-description').value || '';
@@ -730,24 +922,26 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const bannerEl = $('preview-banner');
     if (cover) {
       bannerEl.classList.remove('hidden');
-      bannerEl.style.backgroundImage = `url('${cover}')`;
-      bannerEl.innerHTML = `<h1>${escapeHtml(title)}</h1>${desc ? `<p>${escapeHtml(desc)}</p>` : ''}`;
+      const nextBg = `url('${cover}')`;
+      if (bannerEl.style.backgroundImage !== nextBg) bannerEl.style.backgroundImage = nextBg;
+      const nextBannerHtml = `<h1>${escapeHtml(title)}</h1>${desc ? `<p>${escapeHtml(desc)}</p>` : ''}`;
+      if (bannerEl.innerHTML !== nextBannerHtml) bannerEl.innerHTML = nextBannerHtml;
     } else {
       bannerEl.classList.add('hidden');
     }
 
     const previewEl = $('preview-content');
     const { html, media, blocks } = renderMarkdown(md);
-    previewEl.innerHTML = html;
+    patchPreviewDom(previewEl, html);
 
     previewEl.querySelectorAll('.tab-group').forEach((group) => {
       const btns = group.querySelectorAll('.tab-btn');
       const panels = group.querySelectorAll('.tab-panel');
       btns.forEach((btn, i) => {
-        btn.addEventListener('click', () => {
+        btn.onclick = () => {
           btns.forEach((b, j) => b.classList.toggle('is-active', j === i));
           panels.forEach((p, j) => p.classList.toggle('is-active', j === i));
-        });
+        };
       });
     });
 
@@ -760,7 +954,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     }
     function bindMove(node, resolveRange, kind) {
       node.draggable = true;
-      node.addEventListener('dragstart', e => {
+      node.ondragstart = e => {
         e.stopPropagation();
         const range = resolveRange();
         if (md !== getEditorValue() || !range) { e.preventDefault(); return; }
@@ -775,12 +969,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           requestAnimationFrame(() => ghost.remove());
         }
         node.classList.add('is-dragging');
-      });
-      node.addEventListener('dragend', () => {
+      };
+      node.ondragend = () => {
         node.classList.remove('is-dragging');
         clearDrop();
         dragging = null;
-      });
+      };
     }
     for (const node of previewEl.querySelectorAll('.preview-media[data-media]')) {
       const range = media[node.dataset.media];
@@ -811,7 +1005,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         node.dataset.cardType = type;
         node.dataset.cardIdx = String(idx);
 
-        node.addEventListener('click', (e) => {
+        node.onclick = (e) => {
           e.preventDefault();
           e.stopPropagation();
           const range = findNthHtmlBlock(getEditorValue(), cfg.tag, cfg.cls, idx);
@@ -820,7 +1014,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
             return;
           }
           openCardBuilder(type, cfg.extract(node), range);
-        });
+        };
 
         bindMove(node, () => findNthHtmlBlock(md, cfg.tag, cfg.cls, idx), 'card');
       });
@@ -1137,7 +1331,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (act === 'delete') item.classList.add('danger-action');
       item.onclick = () => {
         closeFloatingMenu(true);
-        postAction(act, post).catch((err) => alert(err.message));
+        postAction(act, post).catch((err) => showNotice(err.message));
       };
       menu.appendChild(item);
     }
@@ -1155,15 +1349,15 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     }
     const open = { open: desktop?.openPath, folder: desktop?.showInFolder, openwith: desktop?.openWithSystem };
     if (Object.hasOwn(open, action)) {
-      if (!await open[action]?.(post.filePath)) alert(t('fmt.failed'));
+      if (!await open[action]?.(post.filePath)) await showNotice(t('fmt.failed'));
       return;
     }
     if (current && (state.dirty || state.saving)) {
-      alert('请先保存当前文章，再执行此操作。');
+      await showNotice('请先保存当前文章，再执行此操作。');
       return;
     }
-    if (action === 'delete' && !confirm(`确定删除《${post.title}》？\n${file}`)) return;
-    if (action === 'touch' && !confirm(`${post.title}\n${t('ui.touchHelp')}？`)) return;
+    if (action === 'delete' && !(await askConfirm(`确定删除《${post.title}》？\n${file}`, { okText: t('common.delete'), danger: true }))) return;
+    if (action === 'touch' && !(await askConfirm(`${post.title}\n${t('ui.touchHelp')}？`))) return;
     const ws = state.workspaceDir;
     await api(action === 'delete' ? path : path + '/' + action, { method: action === 'delete' ? 'DELETE' : 'POST' });
     if (state.workspaceDir !== ws) return;
@@ -1370,7 +1564,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     );
     $('media-grid').querySelectorAll('[data-del-img]').forEach((b) =>
       b.addEventListener('click', async () => {
-        if (!confirm(`确定删除图片 ${b.dataset.delImg} 吗？`)) return;
+        if (!(await askConfirm(`确定删除图片 ${b.dataset.delImg} 吗？`, { okText: t('common.delete'), danger: true }))) return;
         await api(`/api/images/${encodeURIComponent(b.dataset.delImg)}`, { method: 'DELETE' });
         await loadImages();
         await refreshGitBadge();
@@ -1434,7 +1628,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     $('friends-grid').querySelectorAll('[data-del-friend]').forEach((b) =>
       b.addEventListener('click', async () => {
-        if (!confirm('确定删除该友链吗？')) return;
+        if (!(await askConfirm('确定删除该友链吗？', { okText: t('common.delete'), danger: true }))) return;
         await api(`/api/friends/${b.dataset.delFriend}`, { method: 'DELETE' });
         await loadFriends();
         await refreshGitBadge();
@@ -1505,7 +1699,54 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       .join('');
   }
 
-  function renderCommitDetailHtml(detail, commitHash) {
+  function formatPushSuccess(branch, remote) {
+    const base = `已推送 ${branch || 'HEAD'} → ${remote}`;
+    const hasAutoDeploy = Boolean(state.deployConfig?.hasVercelJson || state.deployConfig?.hasGithubWorkflow);
+    return hasAutoDeploy ? `${base}，远程平台将自动部署` : base;
+  }
+
+  function getActiveRemoteRef() {
+    const remote = $('git-remote-select')?.value || 'origin';
+    const remoteBranches = state.branchesData?.remote || [];
+    const preferred = state.currentBranch ? `${remote}/${state.currentBranch}` : '';
+    if (preferred && remoteBranches.includes(preferred)) return preferred;
+    if (state.upstream && state.upstream.startsWith(`${remote}/`) && remoteBranches.includes(state.upstream)) {
+      return state.upstream;
+    }
+    const firstForRemote = remoteBranches.find((r) => r.startsWith(`${remote}/`));
+    return firstForRemote || '';
+  }
+
+  function updateHistoryScopeButtons(remoteRef) {
+    const remoteBtn = $('git-remote-history-btn');
+    if (remoteBtn) {
+      remoteBtn.disabled = !remoteRef;
+      remoteBtn.textContent = remoteRef ? `${t('publish.remoteHistory')} (${remoteRef})` : t('publish.remoteHistory');
+    }
+    document.querySelectorAll('#git-history-scope [data-history-scope]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.historyScope === state.historyScope);
+    });
+  }
+
+  async function loadRemoteHistory(ref) {
+    const workspace = state.workspaceDir;
+    if (!ref) {
+      renderGitTimeline([], { isRemote: true, refLabel: '' });
+      return;
+    }
+    const host = $('git-history-list');
+    if (host) host.innerHTML = `<div class="muted" style="padding:16px;text-align:center;">正在读取 ${escapeHtml(ref)} 的提交历史...</div>`;
+    try {
+      const res = await api(`/api/git/history?ref=${encodeURIComponent(ref)}&limit=25`);
+      if (workspace !== state.workspaceDir || state.historyScope !== 'remote') return;
+      renderGitTimeline(res.history || [], { isRemote: true, refLabel: ref });
+    } catch (err) {
+      if (workspace !== state.workspaceDir) return;
+      if (host) host.innerHTML = `<div style="padding:16px;color:#ef4444;text-align:center;">读取远程历史失败：${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  function renderCommitDetailHtml(detail, commitHash, isRemote = false) {
     if (!detail) return `<div class="muted">正在加载提交详情...</div>`;
     const filesHtml = (detail.files || []).length
       ? `<div class="git-detail-files">${detail.files
@@ -1516,6 +1757,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           .join('')}</div>`
       : `<div class="muted">无文件改动记录</div>`;
 
+    const actionsHtml = isRemote
+      ? `<button type="button" class="btn btn-soft" data-node-action="branch" data-hash="${escapeHtml(commitHash)}">基于此提交建分支</button>`
+      : `<button type="button" class="btn btn-primary" data-node-action="push" data-hash="${escapeHtml(commitHash)}">推送</button>
+         <button type="button" class="btn btn-soft" data-node-action="branch" data-hash="${escapeHtml(commitHash)}">新建分支</button>
+         <button type="button" class="btn btn-soft" data-node-action="revert" data-hash="${escapeHtml(commitHash)}">回滚</button>
+         <button type="button" class="btn btn-danger" data-node-action="reset" data-hash="${escapeHtml(commitHash)}">重置</button>`;
+
     return `
       <div class="git-detail-meta">
         <span><strong>Hash:</strong> <code>${escapeHtml(detail.fullHash.slice(0, 12))}</code></span>
@@ -1525,19 +1773,14 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       </div>
       ${detail.body ? `<div class="git-detail-msg">${escapeHtml(detail.subject)}\n\n${escapeHtml(detail.body)}</div>` : ''}
       ${filesHtml}
-      <div class="git-node-actions">
-        <button type="button" class="btn btn-primary" data-node-action="push" data-hash="${escapeHtml(commitHash)}">推送</button>
-        <button type="button" class="btn btn-soft" data-node-action="branch" data-hash="${escapeHtml(commitHash)}">新建分支</button>
-        <button type="button" class="btn btn-soft" data-node-action="revert" data-hash="${escapeHtml(commitHash)}">回滚</button>
-        <button type="button" class="btn btn-danger" data-node-action="reset" data-hash="${escapeHtml(commitHash)}">重置</button>
-      </div>`;
+      <div class="git-node-actions">${actionsHtml}</div>`;
   }
 
-  async function ensureCommitDetailLoaded(hash, detailEl) {
+  async function ensureCommitDetailLoaded(hash, detailEl, isRemote = false) {
     if (!detailEl) return;
     if (commitDetailCache.has(hash)) {
       detailEl.classList.remove('is-loading');
-      detailEl.innerHTML = renderCommitDetailHtml(commitDetailCache.get(hash), hash);
+      detailEl.innerHTML = renderCommitDetailHtml(commitDetailCache.get(hash), hash, isRemote);
       bindNodeActionButtons(detailEl);
       return;
     }
@@ -1551,7 +1794,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       const waitMs = Math.max(0, 150 - (Date.now() - started));
       if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
       detailEl.classList.remove('is-loading');
-      detailEl.innerHTML = renderCommitDetailHtml(detail, hash);
+      detailEl.innerHTML = renderCommitDetailHtml(detail, hash, isRemote);
       detailEl.classList.remove('is-ready');
       void detailEl.offsetWidth;
       detailEl.classList.add('is-ready');
@@ -1572,10 +1815,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         const selectedBranch = state.currentBranch || '';
         try {
           if (action === 'push') {
-            if (!confirm(`确认将当前分支（${selectedBranch || 'HEAD'}）推送到 ${selectedRemote}？`)) return;
+            if (!(await askConfirm(`确认将当前分支（${selectedBranch || 'HEAD'}）推送到 ${selectedRemote}？`))) return;
             setStatus(`正在推送到 ${selectedRemote}...`);
             await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote: selectedRemote, branch: selectedBranch, pushTags: true }) });
-            setStatus(`已推送 ${selectedBranch || 'HEAD'} → ${selectedRemote} · ${t('ui.deploy')}`);
+            setStatus(formatPushSuccess(selectedBranch, selectedRemote));
             commitDetailCache.clear();
             await loadPublishCenter();
           } else if (action === 'branch') {
@@ -1583,36 +1826,43 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
             if (!name || !name.trim()) return;
             await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim(), startPoint: hash }) });
             await reloadAfterGitChange();
+            state.historyScope = 'local';
             setStatus(`已创建并切换到分支 ${name.trim()}`);
             commitDetailCache.clear();
             await loadPublishCenter();
           } else if (action === 'revert') {
-            if (!confirm(`确认安全回滚提交 ${hash.slice(0, 7)}？（将生成一条新的反向提交，不丢失历史）`)) return;
+            if (!(await askConfirm(`确认安全回滚提交 ${hash.slice(0, 7)}？（将生成一条新的反向提交，不丢失历史）`))) return;
             await api('/api/git/revert', { method: 'POST', body: JSON.stringify({ hash }) });
             setStatus(`已安全回滚提交 ${hash.slice(0, 7)}`);
             commitDetailCache.clear();
             await loadPublishCenter();
             await reloadAfterGitChange();
           } else if (action === 'reset') {
-            if (!confirm(`确认将分支指针软重置到 ${hash.slice(0, 7)}？（之后提交的改动会保留在暂存区）`)) return;
+            if (!(await askConfirm(`确认将分支指针软重置到 ${hash.slice(0, 7)}？（之后提交的改动会保留在暂存区）`, { okText: '确认重置', danger: true }))) return;
             await api('/api/git/reset', { method: 'POST', body: JSON.stringify({ hash, mode: 'soft' }) });
             setStatus(`已软重置到 ${hash.slice(0, 7)}，改动已保留在暂存区`);
             commitDetailCache.clear();
             await loadPublishCenter();
           }
         } catch (err) {
-          alert(err.message);
+          await showNotice(err.message);
         }
       });
     });
   }
 
-  function renderGitTimeline(history) {
+  function renderGitTimeline(history, { isRemote = false, refLabel = '' } = {}) {
     const host = $('git-history-list');
     const countEl = $('git-history-count');
-    if (countEl) countEl.textContent = history.length ? `共 ${history.length} 条提交` : '暂无提交';
+    if (countEl) {
+      const prefix = isRemote && refLabel ? `${refLabel} · ` : '';
+      countEl.textContent = history.length ? `${prefix}共 ${history.length} 条提交` : `${prefix}暂无提交`;
+    }
     if (!history.length) {
-      host.innerHTML = `<div class="muted" style="padding:16px;text-align:center;">暂无 Git 提交记录</div>`;
+      const emptyHint = isRemote
+        ? '该远程分支暂无本地缓存提交记录，可先点击右上角「拉取」同步远程信息'
+        : '暂无 Git 提交记录';
+      host.innerHTML = `<div class="muted" style="padding:16px;text-align:center;">${emptyHint}</div>`;
       return;
     }
 
@@ -1623,6 +1873,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     host.innerHTML = history
       .map((c) => {
         const isExpanded = c.fullHash === state.expandedCommitHash;
+        const unpushedBadge = !isRemote && c.unpushed
+          ? `<span class="git-ref-badge is-unpushed">${escapeHtml(t('publish.unpushed'))}</span>`
+          : '';
         return `
           <div class="git-node ${isExpanded ? 'is-expanded' : ''}" data-commit-node="${escapeHtml(c.fullHash)}">
             <div class="git-node-rail">
@@ -1632,7 +1885,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
               <div class="git-node-head">
                 <span class="git-node-hash">(${escapeHtml(c.hash)})</span>
                 <span class="git-node-subject">${escapeHtml(c.subject || c.message)}</span>
-                <span class="git-node-refs">${renderRefBadges(c.refs)}</span>
+                <span class="git-node-refs">${unpushedBadge}${renderRefBadges(c.refs)}</span>
                 <span class="git-node-time" title="${escapeHtml(c.date)}">${escapeHtml(c.relDate || c.date)}</span>
               </div>
               <div class="git-node-collapse">
@@ -1654,7 +1907,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         if (willExpand) {
           node.classList.add('is-expanded');
           state.expandedCommitHash = hash;
-          ensureCommitDetailLoaded(hash, detailEl);
+          ensureCommitDetailLoaded(hash, detailEl, isRemote);
         } else {
           state.expandedCommitHash = null;
         }
@@ -1662,7 +1915,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       node.querySelector('.git-node-head').addEventListener('click', toggleNode);
       node.querySelector('.git-node-dot').addEventListener('click', toggleNode);
       if (node.classList.contains('is-expanded')) {
-        ensureCommitDetailLoaded(hash, detailEl);
+        ensureCommitDetailLoaded(hash, detailEl, isRemote);
       }
     });
 
@@ -1680,19 +1933,57 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const workspace = state.workspaceDir;
     const [gitData, deployData] = await Promise.all([refreshGitBadge(), api('/api/deploy/config').catch(() => null)]);
     if (workspace !== state.workspaceDir) return;
+    state.deployConfig = deployData;
     const available = !!gitData?.available;
     $('view-publish').classList.toggle('no-git', !available);
     $('git-empty').classList.toggle('hidden', available);
     $('git-empty-title').textContent = t(gitData?.uninitialized ? 'ui.git' : 'ui.gitError');
-    $('git-branch-info').textContent = t('ui.deploy');
+    $('git-branch-info').textContent = '';
+
+    document.querySelector('#view-publish .deploy-grid').classList.toggle('hidden', !deployData);
+    if (deployData) {
+      $('toggle-vercel-json').checked = Boolean(deployData.hasVercelJson);
+      $('toggle-gh-workflow').checked = Boolean(deployData.hasGithubWorkflow);
+      $('vercel-import-link').href = deployData.vercelImportUrl || 'https://vercel.com/new';
+      const rSel = $('git-remote-select');
+      if (rSel) {
+        const prev = rSel.value;
+        const remotes = deployData.remotes || [];
+        for (const id of ['git-fetch-btn', 'git-pull-btn', 'do-push-btn']) $(id).disabled = !remotes.length;
+        rSel.innerHTML = remotes.length
+          ? remotes.map((r) => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`).join('')
+          : `<option value="origin">未绑定</option>`;
+        if (prev && remotes.some((r) => r.name === prev)) rSel.value = prev;
+      }
+      $('remotes-list').innerHTML = (deployData.remotes || []).length
+        ? deployData.remotes
+            .map((r) => `
+              <div class="remote-row">
+                <div><strong>${escapeHtml(r.name)}</strong> · <span class="muted">${escapeHtml(r.url)}</span></div>
+                <button class="btn btn-danger" style="padding:3px 8px;" data-del-remote="${escapeHtml(r.name)}">删除</button>
+              </div>`)
+            .join('')
+        : `<div class="muted">尚未绑定任何远程仓库</div>`;
+
+      $('remotes-list').querySelectorAll('[data-del-remote]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          if (!(await askConfirm(`确定移除 Remote「${b.dataset.delRemote}」吗？`, { okText: t('common.delete'), danger: true }))) return;
+          await api(`/api/deploy/remotes/${encodeURIComponent(b.dataset.delRemote)}`, { method: 'DELETE' });
+          await loadPublishCenter();
+        })
+      );
+    }
+
     if (available) {
       state.currentBranch = gitData.branch || 'main';
+      state.upstream = gitData.upstream || '';
       state.branchesData = gitData.branches || { current: state.currentBranch, local: [], remote: [] };
+      state.localHistoryCache = gitData.history || [];
       const progress = [gitData.branch, `${t('ui.pending')} ${gitData.files.length}`];
       if (gitData.ahead != null) progress.push(`${t('ui.ahead')} ${gitData.ahead}`);
       if (gitData.latest?.tag && gitData.latest.tag !== '无标签') progress.push(gitData.latest.tag);
       if (gitData.latest?.commit && gitData.latest.commit !== '无提交记录') progress.push(gitData.latest.commit);
-      $('git-branch-info').textContent = [...progress, t('ui.deploy')].join(' · ');
+      $('git-branch-info').textContent = progress.join(' · ');
       if (!$('commit-msg-input').value.trim() && gitData.suggestedMessage) {
         $('commit-msg-input').value = gitData.suggestedMessage;
       }
@@ -1753,48 +2044,22 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
       $('git-files-list').querySelectorAll('[data-discard]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-          if (!confirm(`确定放弃对 ${btn.dataset.discard} 的修改吗？此操作不可恢复！`)) return;
+          if (!(await askConfirm(`确定放弃对 ${btn.dataset.discard} 的修改吗？此操作不可恢复！`, { okText: '放弃修改', danger: true }))) return;
           await api('/api/git/discard', { method: 'POST', body: JSON.stringify({ path: btn.dataset.discard }) });
           await loadPublishCenter();
           await reloadAfterGitChange();
         });
       });
 
-      renderGitTimeline(gitData.history || []);
-    }
-
-    document.querySelector('#view-publish .deploy-grid').classList.toggle('hidden', !deployData);
-    if (deployData) {
-      $('toggle-vercel-json').checked = Boolean(deployData.hasVercelJson);
-      $('toggle-gh-workflow').checked = Boolean(deployData.hasGithubWorkflow);
-      $('vercel-import-link').href = deployData.vercelImportUrl || 'https://vercel.com/new';
-      const rSel = $('git-remote-select');
-      if (rSel) {
-        const prev = rSel.value;
-        const remotes = deployData.remotes || [];
-        for (const id of ['git-fetch-btn', 'git-pull-btn', 'do-push-btn']) $(id).disabled = !remotes.length;
-        rSel.innerHTML = remotes.length
-          ? remotes.map((r) => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`).join('')
-          : `<option value="origin">未绑定</option>`;
-        if (prev && remotes.some((r) => r.name === prev)) rSel.value = prev;
+      const remoteRef = getActiveRemoteRef();
+      state.historyRemoteRef = remoteRef;
+      if (state.historyScope === 'remote' && !remoteRef) state.historyScope = 'local';
+      updateHistoryScopeButtons(remoteRef);
+      if (state.historyScope === 'remote' && remoteRef) {
+        await loadRemoteHistory(remoteRef);
+      } else {
+        renderGitTimeline(state.localHistoryCache, { isRemote: false });
       }
-      $('remotes-list').innerHTML = (deployData.remotes || []).length
-        ? deployData.remotes
-            .map((r) => `
-              <div class="remote-row">
-                <div><strong>${escapeHtml(r.name)}</strong> · <span class="muted">${escapeHtml(r.url)}</span></div>
-                <button class="btn btn-danger" style="padding:3px 8px;" data-del-remote="${escapeHtml(r.name)}">删除</button>
-              </div>`)
-            .join('')
-        : `<div class="muted">尚未绑定任何远程仓库</div>`;
-
-      $('remotes-list').querySelectorAll('[data-del-remote]').forEach((b) =>
-        b.addEventListener('click', async () => {
-          if (!confirm(`确定移除 Remote「${b.dataset.delRemote}」吗？`)) return;
-          await api(`/api/deploy/remotes/${encodeURIComponent(b.dataset.delRemote)}`, { method: 'DELETE' });
-          await loadPublishCenter();
-        })
-      );
     }
     syncAllCustomSelects();
   }
@@ -2131,9 +2396,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const baseUrl = ($('ai-base-url')?.value || 'https://api.deepseek.com/v1').trim();
     const model = ($('ai-chat-model')?.value || getConfiguredModels()[0] || 'deepseek-chat').trim();
     const reasoningEffort = $('ai-chat-effort')?.value || 'medium';
-    if (!baseUrl || !model) return alert('请先在「设置 → AI 与密钥配置」填写接口地址与模型');
+    if (!baseUrl || !model) {
+      await showNotice('请先在「设置 → AI 与密钥配置」填写接口地址与模型');
+      return;
+    }
     if (provider !== 'ollama' && !serverHasAiKey) {
-      if (confirm('当前工作区尚未配置 .env.local 中的 DEEPSEEK_API_KEY，是否前往「设置」页配置？')) {
+      if (await askConfirm('管理器目录 .env.local 尚未配置 DEEPSEEK_API_KEY，是否前往「设置」页配置？', { okText: '前往设置' })) {
         switchView('settings');
       }
       return;
@@ -3165,9 +3433,48 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     document.addEventListener('scroll', e => {
       if (activeFloatingMenu && e.target.contains(menuAnchor)) closeFloatingMenu();
     }, true);
-    window.addEventListener('beforeunload', e => {
-      if (state.dirty || state.saving) e.returnValue = false;
+    window.addEventListener('error', (e) => {
+      reportDebugLog('ERROR', 'renderer', e.message || '未捕获前端错误', {
+        source: e.filename,
+        line: e.lineno,
+        col: e.colno,
+      });
     });
+    window.addEventListener('unhandledrejection', (e) => {
+      reportDebugLog('ERROR', 'renderer', '未处理的 Promise 拒绝', {
+        reason: e.reason instanceof Error ? e.reason.message : String(e.reason),
+      });
+    });
+
+    if (window.hoshinoDesktop?.onRequestClose) {
+      let closeDialogPending = false;
+      window.hoshinoDesktop.onRequestClose(async () => {
+        if (!state.dirty && !state.saving) {
+          window.hoshinoDesktop.confirmClose?.();
+          return;
+        }
+        if (closeDialogPending) return;
+        closeDialogPending = true;
+        try {
+          const ok = await askConfirm('当前文章尚未保存完毕，确定放弃更改并离开吗？', {
+            okText: '放弃更改',
+            cancelText: '继续编辑',
+            danger: true,
+          });
+          if (ok) {
+            state.dirty = false;
+            state.saving = false;
+            window.hoshinoDesktop.confirmClose?.();
+          }
+        } finally {
+          closeDialogPending = false;
+        }
+      });
+    } else {
+      window.addEventListener('beforeunload', e => {
+        if (state.dirty || state.saving) e.returnValue = false;
+      });
+    }
 
     // 自绘悬浮窗口控制按钮
     $('win-min-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowMinimize?.());
@@ -3367,9 +3674,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const closeCardModal = () => { $('card-modal').classList.add('hidden'); activeCardEdit = null; };
     $('close-card-modal').addEventListener('click', closeCardModal);
     $('cancel-card-modal').addEventListener('click', closeCardModal);
-    $('delete-card-modal')?.addEventListener('click', () => {
+    $('delete-card-modal')?.addEventListener('click', async () => {
       if (!activeCardEdit?.range) return;
-      if (!confirm('确定删除该组件吗？')) return;
+      if (!(await askConfirm('确定删除该组件吗？', { okText: t('common.delete'), danger: true }))) return;
       replaceSourceRange(activeCardEdit.range.start, activeCardEdit.range.end, '');
       setStatus('已删除组件（Ctrl+Z 可撤销）');
       closeCardModal();
@@ -3448,18 +3755,71 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('git-branch-select')?.addEventListener('change', async (e) => {
       const target = e.target.value;
       if (!target || target === state.currentBranch) return;
+      const isRemoteBranch = (state.branchesData?.remote || []).includes(target);
+      const shortLocal = isRemoteBranch ? target.replace(/^[^/]+\//, '') : '';
+      const hasSameLocal = isRemoteBranch && (state.branchesData?.local || []).some((b) => b.name === shortLocal);
+
+      // 当远程分支对应的本地分支已存在且就是当前分支时，直接切到只读远程历史视角，避免原地切回本地造成“没读到远程”的错觉
+      if (hasSameLocal && shortLocal === state.currentBranch) {
+        const remoteName = target.split('/')[0];
+        const rSel = $('git-remote-select');
+        if (rSel && [...rSel.options].some((o) => o.value === remoteName)) rSel.value = remoteName;
+        e.target.value = state.currentBranch;
+        syncAllCustomSelects();
+        state.historyScope = 'remote';
+        state.historyRemoteRef = target;
+        updateHistoryScopeButtons(target);
+        setStatus(`正在查看远程分支 ${target} 的提交历史（只读）`);
+        await loadRemoteHistory(target);
+        return;
+      }
+
       try {
         setStatus(`正在切换到分支 ${target}...`);
         await api('/api/git/branches/checkout', { method: 'POST', body: JSON.stringify({ branch: target }) });
         commitDetailCache.clear();
         state.expandedCommitHash = null;
+        state.historyScope = 'local';
         setStatus(`已切换到分支 ${target}`);
         await loadPublishCenter();
         await reloadAfterGitChange();
       } catch (err) {
-        alert(err.message);
+        await showNotice(err.message);
         await loadPublishCenter();
       }
+    });
+
+    $('git-remote-select')?.addEventListener('change', async () => {
+      const remoteRef = getActiveRemoteRef();
+      state.historyRemoteRef = remoteRef;
+      if (state.historyScope === 'remote' && !remoteRef) state.historyScope = 'local';
+      updateHistoryScopeButtons(remoteRef);
+      if (state.historyScope === 'remote' && remoteRef) {
+        await loadRemoteHistory(remoteRef);
+      } else {
+        const remote = $('git-remote-select')?.value || 'origin';
+        setStatus(`当前操作远程仓库：${remote}${remoteRef ? `（追踪分支 ${remoteRef}）` : ''}`);
+      }
+    });
+
+    document.querySelectorAll('#git-history-scope [data-history-scope]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextScope = btn.dataset.historyScope;
+        if (nextScope === state.historyScope) return;
+        const remoteRef = getActiveRemoteRef();
+        if (nextScope === 'remote' && !remoteRef) {
+          setStatus('当前远程仓库尚无已同步的远程分支，请先点击「拉取」');
+          return;
+        }
+        state.historyScope = nextScope;
+        state.expandedCommitHash = null;
+        updateHistoryScopeButtons(remoteRef);
+        if (nextScope === 'remote') {
+          await loadRemoteHistory(remoteRef);
+        } else {
+          renderGitTimeline(state.localHistoryCache || [], { isRemote: false });
+        }
+      });
     });
 
     $('new-branch-btn')?.addEventListener('click', async () => {
@@ -3468,22 +3828,23 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       try {
         await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim() }) });
         commitDetailCache.clear();
+        state.historyScope = 'local';
         setStatus(`已创建并切换到分支 ${name.trim()}`);
         await loadPublishCenter();
-      } catch (err) { alert(err.message); }
+      } catch (err) { await showNotice(err.message); }
     });
 
     $('delete-branch-btn')?.addEventListener('click', async () => {
       const others = (state.branchesData?.local || []).filter((b) => !b.isCurrent).map((b) => b.name);
-      if (!others.length) return alert('当前没有其他可删除的本地分支');
+      if (!others.length) return showNotice('当前没有其他可删除的本地分支');
       const target = await askText(`可删除的本地分支：${others.join(', ')}\n请输入要删除的分支名：`, others[0]);
       if (!target || !target.trim()) return;
-      if (!confirm(`确定删除本地分支「${target.trim()}」吗？`)) return;
+      if (!(await askConfirm(`确定删除本地分支「${target.trim()}」吗？`, { okText: t('common.delete'), danger: true }))) return;
       try {
         await api('/api/git/branches/delete', { method: 'POST', body: JSON.stringify({ name: target.trim() }) });
         setStatus(`已删除分支 ${target.trim()}`);
         await loadPublishCenter();
-      } catch (err) { alert(err.message); }
+      } catch (err) { await showNotice(err.message); }
     });
 
     $('git-fetch-btn')?.addEventListener('click', async () => {
@@ -3495,7 +3856,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         await api('/api/git/fetch', { method: 'POST', body: JSON.stringify({ remote }) });
         setStatus(`Fetch ${remote} 完成`);
         await loadPublishCenter();
-      } catch (err) { alert(err.message); }
+      } catch (err) { await showNotice(err.message); }
       finally { btn.disabled = false; }
     });
 
@@ -3510,7 +3871,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         setStatus(`Pull ${remote} 完成`);
         await loadPublishCenter();
         await reloadAfterGitChange();
-      } catch (err) { alert(err.message); }
+      } catch (err) { await showNotice(err.message); }
       finally { btn.disabled = false; }
     });
 
@@ -3533,7 +3894,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           setStatus(`AI 已生成提交说明：${res.message}`);
         }
       } catch (err) {
-        alert(err.message);
+        await showNotice(err.message);
       } finally {
         btn.disabled = false;
         btn.textContent = oldText;
@@ -3574,7 +3935,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         }
       } catch (err) {
         setStatus('预览启动失败');
-        alert(err.message);
+        await showNotice(err.message);
       } finally {
         btn.disabled = false;
         if (labelSpan) labelSpan.textContent = oldText;
@@ -3596,21 +3957,21 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         state.expandedCommitHash = null;
         setStatus(`已提交到 ${state.currentBranch}${res.tagCreated ? ` (已打标签 ${res.tagCreated})` : ''}`);
         await loadPublishCenter();
-      } catch (err) { alert(err.message); }
+      } catch (err) { await showNotice(err.message); }
     });
     $('do-push-btn').addEventListener('click', async () => {
       const remote = $('git-remote-select')?.value || 'origin';
       const branch = state.currentBranch || '';
-      if (!confirm(`确认将分支 ${branch || 'HEAD'} 推送到远程仓库 ${remote}？`)) return;
+      if (!(await askConfirm(`确认将分支 ${branch || 'HEAD'} 推送到远程仓库 ${remote}？`))) return;
       setStatus(`正在推送到 ${remote}...`);
       try {
         await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote, branch, pushTags: true }) });
-        setStatus(`已推送 ${branch || 'HEAD'} → ${remote} · ${t('ui.deploy')}`);
+        setStatus(formatPushSuccess(branch, remote));
         commitDetailCache.clear();
         await loadPublishCenter();
       } catch (err) {
         setStatus('推送失败');
-        alert(err.message);
+        await showNotice(err.message);
       }
     });
     $('remote-form').addEventListener('submit', async (e) => {
@@ -3623,7 +3984,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         $('r-url').value = '';
         await loadPublishCenter();
         setStatus('🔗 Remote 已保存');
-      } catch (err) { alert(err.message); }
+      } catch (err) { await showNotice(err.message); }
     });
     $('toggle-vercel-json').addEventListener('change', async (e) => {
       await api('/api/deploy/vercel-config', { method: 'POST', body: JSON.stringify({ enable: e.target.checked }) });
@@ -3751,7 +4112,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         const autoHex = await extractContrastAccentFromImage(bgUrl);
         applyAccentColor(autoHex);
         setStatus(`已应用自定义背景并提取主题色 ${autoHex}`);
-      } catch (err) { alert(err.message); }
+      } catch (err) { await showNotice(err.message); }
     });
 
     $('setting-clear-bg')?.addEventListener('click', async () => {
@@ -3781,8 +4142,55 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         await loadAiEnvStatus();
         setStatus(res.created ? '已在管理器目录生成 .env.local 模板' : '管理器目录 .env.local 已存在');
         window.hoshinoDesktop?.openPath?.(res.path);
-      } catch (err) { alert(err.message); }
+      } catch (err) { await showNotice(err.message); }
     });
+
+    // 调试日志设置
+    $('setting-debug-logging')?.addEventListener('change', async (e) => {
+      const enabled = Boolean(e.target.checked);
+      try {
+        const res = await api('/api/debug/config', {
+          method: 'POST',
+          body: JSON.stringify({ enabled }),
+        });
+        applyDebugConfigState(res);
+        setStatus(res.enabled ? `已开启后台调试日志：${res.logDir}` : '已关闭后台调试日志');
+      } catch (err) {
+        e.target.checked = state.debugEnabled;
+        await showNotice(err.message);
+      }
+    });
+    $('setting-open-log-dir')?.addEventListener('click', () => {
+      if (state.debugLogDir) window.hoshinoDesktop?.openPath?.(state.debugLogDir);
+    });
+    $('setting-clear-logs')?.addEventListener('click', async () => {
+      if (!(await askConfirm('确定清空 debug/logs 中的所有历史日志文件吗？', { okText: t('settings.clearLogs'), danger: true }))) return;
+      try {
+        const res = await api('/api/debug/logs', { method: 'DELETE' });
+        applyDebugConfigState(res);
+        setStatus(res.removed ? `已清空 ${res.removed} 个日志文件` : '当前没有可清空的日志文件');
+      } catch (err) { await showNotice(err.message); }
+    });
+  }
+
+  function applyDebugConfigState(cfg) {
+    if (!cfg) return;
+    state.debugEnabled = Boolean(cfg.enabled);
+    state.debugLogDir = cfg.logDir || '';
+    if ($('setting-debug-logging')) $('setting-debug-logging').checked = state.debugEnabled;
+    if ($('debug-log-path')) {
+      const count = Array.isArray(cfg.files) ? cfg.files.length : 0;
+      $('debug-log-path').textContent = state.debugLogDir
+        ? `${state.debugLogDir}${count ? `（共 ${count} 个日志文件）` : ''}`
+        : 'debug/logs';
+    }
+  }
+
+  async function loadDebugConfig() {
+    try {
+      const cfg = await api('/api/debug/config');
+      applyDebugConfigState(cfg);
+    } catch {}
   }
 
   async function loadWorkbenchData() {
@@ -3829,6 +4237,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     // 管理器级 .env.local 与 DeepSeek 模型列表后台并行拉取（即使未选工作区也可用）
     loadAiEnvStatus().then(() => fetchAvailableModels(false)).catch(() => {});
+    loadDebugConfig();
 
     if (!meta.workspaceValid) {
       renderStartPage();
