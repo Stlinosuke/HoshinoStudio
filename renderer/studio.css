@@ -1134,11 +1134,11 @@ html.dark .empty-page img { filter: brightness(1.8); }
 .empty-page p, #recent-workspaces { font-size: var(--fs-base); color: var(--studio-muted); }
 .empty-page .btn { padding: 10px 18px; }
 #recent-workspaces { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow: auto; }
-:where(#text-dialog) { width: 420px; border: none; border-radius: 19px; background: var(--overlay); color: inherit; padding: 24px; box-shadow: var(--studio-float-shadow); }
+:where(#text-dialog) { width: 420px; border: none; border-radius: 19px; background: var(--overlay); color: inherit; padding: 24px; box-shadow: var(--studio-float-shadow); -webkit-app-region: no-drag; }
 #text-dialog::backdrop { background: #10162060; }
 #text-dialog form { display: grid; gap: 16px; overflow-wrap: anywhere; }
 #text-dialog form div { text-align: right; }
-#dialog-value { background: var(--fl-block); }
+#dialog-value { background: var(--fl-block); -webkit-app-region: no-drag; user-select: text; }
 #git-empty { background: var(--fl-card); min-height: 350px; border-radius: 19px; }
 .no-git :is(.branch-bar, .git-review-grid, .card:has(#git-history-list), .card:has(#remote-form)) { display: none; }
 .no-git .deploy-grid { grid-template-columns: 1fr; margin-top: 14px; }
