@@ -193,14 +193,21 @@
           <div class="writing-paper">
           <div class="toolbar">
             <div class="toolbar-group">
-              <button class="tb-btn" id="heading-menu" aria-haspopup="true">H<span data-i18n="editor.heading">标题</span>⌄</button>
+              <button class="tb-btn" id="heading-menu" aria-haspopup="true" aria-labelledby="heading-label">
+                <svg class="tb-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 4v16M19 4v16M5 12h14"/></svg>
+                <span id="heading-label" data-i18n="editor.heading">标题</span>
+                <svg width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
+              </button>
               <button class="tb-btn" data-snippet="bold" title="加粗">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 4h8a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z"/></svg>
               </button>
               <button class="tb-btn" data-inline="italic"><i>I</i></button>
               <button class="tb-btn" data-inline="strike"><s>S</s></button>
               <button class="tb-btn" data-inline="underline"><u>U</u></button>
-              <button class="tb-btn" id="block-menu" aria-haspopup="true"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13"/></svg>⌄</button>
+              <button class="tb-btn" id="block-menu" aria-haspopup="true">
+                <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13"/></svg>
+                <svg width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
+              </button>
               <button class="tb-btn" data-snippet="code" title="行内代码">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
               </button>
@@ -224,7 +231,7 @@
               <button id="component-menu-btn" type="button" class="tb-btn tb-primary-pill">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 <span data-i18n="editor.insertComp">插入组件</span>
-                <span style="opacity:0.65;font-size:10px;">▾</span>
+                <svg width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
               </button>
 
               <div id="component-popover" class="component-popover hidden glass-surface">
