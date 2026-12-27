@@ -649,7 +649,7 @@
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong>色彩风格</strong>
-                <span class="muted">参照 FlClash 色彩体系控制主题色对全局界面的影响程度</span>
+                <span class="muted" data-i18n="settings.colorHelp">调整主题色在界面中的着色程度</span>
               </div>
               <div class="mode-switch">
                 <button type="button" class="mode-btn" data-color-style="vivid">鲜明</button>
@@ -712,7 +712,7 @@
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.customBg">自定义背景</strong>
-                <span class="muted" id="setting-bg-status">使用 FlClash 阶层表面背景</span>
+                <span class="muted" id="setting-bg-status">使用默认背景</span>
               </div>
               <div style="display:flex;gap:8px;">
                 <button id="setting-pick-bg" class="btn btn-soft" data-i18n="settings.pickBg">选择图片</button>
@@ -878,9 +878,13 @@
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong>管理器密钥状态 (.env.local)</strong>
-                <span id="ai-key-status" class="muted">正在检测管理器目录 .env.local...</span>
+                <span id="ai-key-status" class="muted" role="status">正在检测管理器目录 .env.local...</span>
               </div>
-              <div style="display:flex;gap:8px;">
+              <div class="env-actions">
+                <button id="reload-env" class="btn btn-soft">
+                  <svg class="ui-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 6"/></svg>
+                  <span data-i18n="settings.reload">重新读取</span>
+                </button>
                 <button id="setting-init-env" class="btn btn-soft" data-i18n="settings.initEnv">生成密钥模板</button>
                 <button id="setting-open-ws-dir" class="btn btn-soft" data-i18n="settings.openEnvDir">打开密钥目录</button>
               </div>
@@ -951,6 +955,33 @@
       </div>
     </div>
 
+    <dialog id="math-dialog" class="glass-surface" aria-labelledby="math-heading">
+      <form id="math-form">
+        <header class="math-header">
+          <h2 id="math-heading" data-i18n="math.title">公式编辑器</h2>
+          <div class="math-modes">
+            <label><input type="radio" name="math-mode" value="inline"><span data-i18n="math.inline">行内公式</span></label>
+            <label><input type="radio" name="math-mode" value="display"><span data-i18n="math.display">独立公式</span></label>
+          </div>
+        </header>
+        <div class="math-tools">
+          <button type="button" data-template="fraction"><b>½</b><span data-i18n="math.fraction">分数</span></button>
+          <button type="button" data-template="root"><b>√</b><span data-i18n="math.root">根号</span></button>
+          <button type="button" data-template="integral"><b>∫</b><span data-i18n="math.integral">积分</span></button>
+          <button type="button" data-template="sum"><b>∑</b><span data-i18n="math.sum">求和</span></button>
+          <button type="button" data-template="matrix"><b>⊞</b><span data-i18n="math.matrix">矩阵</span></button>
+        </div>
+        <textarea id="math-source" rows="4" spellcheck="false" aria-label="LaTeX" autofocus></textarea>
+        <div class="math-caption"><span data-i18n="math.preview">实时预览</span><span>KaTeX</span></div>
+        <div id="math-output" aria-live="polite"></div>
+        <footer class="math-footer">
+          <span class="muted">Ctrl + Enter</span>
+          <button id="math-cancel" type="button" class="btn btn-soft" data-i18n="common.cancel">取消</button>
+          <button id="math-apply" class="btn btn-primary" type="submit" data-i18n="math.apply">应用</button>
+        </footer>
+      </form>
+    </dialog>
+
     <!-- 可视化卡片构建 / 编辑弹窗（含删除键） -->
     <div id="card-modal" class="modal hidden">
       <form id="card-builder-form" class="modal-box glass-surface" style="max-width:520px;">
@@ -1015,6 +1046,6 @@
     <script src="/vendor/marked.js"></script>
     <script src="/vendor/katex/katex.min.js"></script>
     <script src="/studio/i18n.js"></script>
-    <script src="/studio/app.js"></script>
+    <script type="module" src="/studio/app.js"></script>
   </body>
 </html>

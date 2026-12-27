@@ -54,15 +54,20 @@ HoshinoStudio-Desktop/
 │   └── git.mjs             # 可视化 Git 分支管理 / 垂直时间线 / Diff / Stage / Commit / Push / Revert / Reset
 ├── server/
 │   └── bridge.mjs          # 内嵌于主进程的 127.0.0.1 本地 HTTP 桥（零外部端口暴露，随机空闲端口）
+├── tests/preview.test.mjs  # 预览源码区间、移动与语法保护回归
 └── renderer/               # FlClash 风格桌面前端，提供柔光、冰晶和磨砂浮层
     ├── assets/logo.svg     # 原创单色镂空应用内品牌图标
     ├── i18n.js             # 简中 / 繁中 / English 多语言字典
     ├── index.html          # 窗口栏、导航、写作台与管理页面
     ├── studio.css          # 表面层级、界面材质和 1160 / 1280 px 响应式布局
+    ├── preview.js          # Marked 扩展、KaTeX 渲染与源码区间移动
     └── app.js              # 工作区切换、文章编辑、列表筛选与 Git 状态展示
 ```
 
 ## 4. 写作与工作区的数据流
+
+- `app.js` 以 ES 模块加载 `preview.js`。Marked 解析时记录媒体和段落的源码区间，拖放仅更新编辑器缓冲区，保存仍走 `saveCurrent`。公式弹窗的 KaTeX 预览独立于正文，应用时检查文章与源码是否变化。AI 页只读渲染。
+- 修改预览解析时执行 `node --test tests/preview.test.mjs`，覆盖重复内容、代码示例、相邻图片和引用链接。
 
 - `window:setListWidth` 仅接受主帧提交的 200–420 整数，宽度由桌面配置跨启动保存。窄窗沿用抽屉。
 - 文章打开、定位与选择应用由主进程检查当前工作区文章目录、真实路径和文件类型。另允许打开已登记的工作区目录、管理器密钥目录和对应配置文件。
