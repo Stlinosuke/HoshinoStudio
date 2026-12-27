@@ -13,6 +13,21 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-27 | v2.0.4-alpha.1 | Gemini（Antigravity）
+
+- 关联提交: b8eb848（6 项体验修复 + 后台调试日志）。先行版里程碑由本地标签 `v2.0.4-alpha.1` 标识。
+- 完成内容：
+  1. 关闭窗口确认改为 `window:request-close` / `window:confirm-close` IPC 驱动页内玻璃 `<dialog>`，并将 `renderer/app.js` 剩余全部原生 `confirm()` / `alert()` 替换为 `askConfirm()` / `showNotice()`；
+  2. 重置 `#preview-content .preview-editable:hover::after` 的 `bottom/left/width/height/opacity/line-height/transform`，修复 `.quot-box::after` 样式碰撞；
+  3. 预览区改为 `patchPreviewDom()` 顶层块级增量复用 + 已解码 `<img>` 节点挽救 + 80ms 防抖，服务端 `/img/` 与 `/assets/` 增加 `ETag` / `304` 缓存，根治打字闪图；
+  4. 固定 `.git-files-card` / `.git-diff-card` 为 `420px`，解决切换 Diff 整页跳动；
+  5. `core/git.mjs` 扩展 `getCommitHistory(ws, limit, ref)` 与未推送标记，`server/bridge.mjs` 新增 `GET /api/git/history?ref=...`，前端新增「本地 / 远程」提交历史视角切换并联动远程仓库下拉框；
+  6. 清理推送 Toast 与版本页副标题里的「部署状态未知」文案；
+  7. 新增 `core/logger.mjs` 与设置页「调试」分组，默认写日志至 `<软件目录>/debug/logs`（只读目录时回退 `userData/debug/logs`），已将 `debug/` 加入 `.gitignore`。
+- 验证结果：`npm run check`（9 个脚本全过）+ 独立临时目录 Node 冒烟测试（日志密钥脱敏、`/img/` ETag+304、`/api/debug/*`、`/api/git/history?ref=origin/main`）全部通过。
+- 踩坑提醒：后续预览内若新增卡片/媒体事件，请使用属性赋值（如 `node.onclick = ...`）而非 `addEventListener`，否则被增量复用的块会叠加重复监听器。
+- 交接建议：待用户在 Windows 实机验收 6 项修复与调试日志后，再决定收口 `v2.0.4` 正式版或继续补修。
+
 ### 2026-12-27 | v2.0.3 | Gemini（Antigravity）
 
 - 关联提交: eef7b15（弹窗输入与焦点修复）。正式版本提交由 `v2.0.3` 标签标识。

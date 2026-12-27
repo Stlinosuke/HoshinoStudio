@@ -51,6 +51,7 @@ HoshinoStudio-Desktop/
 │   ├── posts.mjs           # 文章读写 / Front-matter / 字数统计
 │   ├── images.mjs          # sharp 自动压 WebP / 图片引用扫描
 │   ├── friends.mjs         # friends.json 读写
+│   ├── logger.mjs          # 后台调试日志（自动脱敏密钥，默认输出至 软件目录/debug/logs）
 │   └── git.mjs             # 可视化 Git 分支管理 / 垂直时间线 / Diff / Stage / Commit / Push / Revert / Reset
 ├── server/
 │   └── bridge.mjs          # 内嵌于主进程的 127.0.0.1 本地 HTTP 桥（零外部端口暴露，随机空闲端口）
@@ -70,9 +71,9 @@ HoshinoStudio-Desktop/
 - 修改预览解析时执行 `node --test tests/preview.test.mjs`，覆盖重复内容、代码示例、相邻图片和引用链接。
 
 - `window:setListWidth` 仅接受主帧提交的 200–420 整数，宽度由桌面配置跨启动保存。窄窗沿用抽屉。
-- 文章打开、定位与选择应用由主进程检查当前工作区文章目录、真实路径和文件类型。另允许打开已登记的工作区目录、管理器密钥目录和对应配置文件。
+- 文章打开、定位与选择应用由主进程检查当前工作区文章目录、真实路径和文件类型。另允许打开已登记的工作区目录、管理器密钥目录及对应配置文件、调试日志目录（`debug/logs`）。
 
-- 主进程的 `workspace:pick` 只返回选择的路径。渲染端先检查未保存内容，再通过 `POST /api/workspace` 或 `POST /api/workspaces/activate` 激活工作区。窗口关闭或刷新时，主进程响应 `will-prevent-unload` 并确认是否放弃修改。
+- 主进程的 `workspace:pick` 只返回选择的路径。渲染端先检查未保存内容，再通过 `POST /api/workspace` 或 `POST /api/workspaces/activate` 激活工作区。窗口关闭时主进程拦截 `close` 并通过 `window:request-close` 通知渲染端弹出应用内玻璃确认框，用户确认后经 `window:confirm-close` 关闭窗口。
 - 写作台的保存按钮和 Ctrl+S 共用 `saveCurrent`。未切换草稿状态时使用 `keep`。写入完成后，只有编辑版本与提交请求时一致才能清除未保存标记。
 - `/api/git/status` 的 `available` 区分仓库不可用和无改动。`ahead` 只在可以读取上游跟踪分支时显示。部署结果需要平台提供，不能从提交或推送推断。
 
