@@ -5,6 +5,20 @@ All notable changes to **HoshinoStudio Desktop** will be documented in this file
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-27 [by GPT]
+
+### Added
+- 写作台支持文章侧栏调宽、标题分级和常用 Markdown 格式。预览区可拖动图片与公式，双击公式可在 KaTeX 编辑器中实时预览和修改。
+
+### Changed
+- 界面材质覆盖导航、工具栏与分组卡片，支持性能模式。文章管理提供系统默认打开和其他打开方式。
+
+### Fixed
+- 写作工具栏的标题、列表与组件菜单统一使用居中 SVG 箭头，避免字符基线造成图标偏移。
+
+### Security
+- AI 配置仅读取管理器的 `.env.local`。原先使用博客配置的用户需在管理器单独配置，保存后可在设置页点击「重新读取」。
+
 ## [2.0.2-beta.3] - 2026-12-27 [by GPT]
 
 ### Added
