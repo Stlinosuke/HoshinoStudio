@@ -3,6 +3,25 @@
 All notable changes to **HoshinoStudio Desktop** will be documented in this file.
 本项目由用户策划，并由 **Gemini & GPT 交叉维护**（交接上下文见 [COLLAB_LOG.md](./COLLAB_LOG.md)）。
 
+## [2.0.4-beta.6] - 2026-12-27 [by Gemini]
+
+### Added
+- 字体菜单采用「推荐字体 + 其他本机字体」两层分组，支持中英文别名检索、字体自身预览、中文槽位 CJK 优先排序及细胶囊灰线分隔；首次展开时懒加载并缓存，重启后保留所选字体。
+- 新增全入口同步的明暗「暗潮」斜向切换动画（浅→深左下涌上、深→浅右上褪去），配套顶栏明暗双态光环与无叠点图钉扎入/拔出微动效。
+- 设置页吸顶导航增加 `1px` 哨兵与 `IntersectionObserver` 驱动动态 `.is-stuck` 四面圆角/顶平底圆平滑过渡；底部留白区新增 45% 透明度线稿咖啡杯（`clipPath` 防热气穿模）与 22 枚呼吸星尘装饰，脱离文档流零影响锚点定位。
+
+### Changed
+- Windows 改为 `titleBarStyle: 'hidden'` + `titleBarOverlay` 单层一体标题栏（44px 透明叠加、不透明宿主），还原左上角品牌图标与圆角胶囊工作区按钮，右侧 `env(titlebar-area-width)` 自适应避让系统三键并兼容全屏，保留 Win11 原生圆角、阴影与 Snap Layouts。
+- 彻底移除 `powershell.exe` 子进程字体枚举，改用 `defaultSession` 静默放行本地 `local-fonts` 权限 + `window.queryLocalFonts()` 懒加载缓存与纯前端 Canvas 预设兜底，杜绝杀软拦截。
+- 「自定义强调色」并入「主题强调色」胶囊托盘（最多显示 4 枚自定义色 + 圆形 `+` 取色器 + 右上角重置按钮）。
+- 文章状态三语文案统一由「可发布 / Ready」调整为「公开 / Public」（`草稿 / 公开`）。
+- 重构版本与部署只读 Git 路由为非阻塞异步并发（`porcelain=v2` + `for-each-ref` + 前端快照预热秒开），主进程冷启动阻塞从 `960ms` 降至 `0ms`（总耗时 `~176ms`）。
+
+### Fixed
+- 修复侧栏「新增文章」按钮悬停时被 `.icon-btn:hover` 覆写为全白撞色的问题。
+- 消除明暗暗潮切换首帧重排/磁盘写入卡顿与 Win11 DWM 运行时改写 `nativeTheme.themeSource` 导致的窗口阴影突变。
+- 优化设置页说明文字 `text-wrap: pretty` 并精炼全局字体说明，消除单字孤立换行。
+
 ## [2.0.4-beta.5] - 2026-12-27 [by GPT]
 
 ### Added

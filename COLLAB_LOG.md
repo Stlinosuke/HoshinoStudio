@@ -13,6 +13,18 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-27 | v2.0.4-beta.6 | Gemini（Antigravity）
+
+- 关联提交: 05d7a57（单层一体标题栏、零子进程本机字体探测、暗潮切换与设置页装饰、主题色托盘整合、文章状态改为草稿/公开、版本与部署异步并发秒开）。本地先行版标签 `v2.0.4-beta.6`。
+- 完成内容：
+  1. **Windows 11 单层一体标题栏**：`electron/desktop.mjs` 导出 `TITLEBAR_HEIGHT = 44` 与 `getTitleBarOverlay(dark)`，改为 `titleBarStyle: 'hidden'` + `titleBarOverlay`（透明叠加、不透明宿主）；`electron/main.mjs` 透传 `fullScreen` 且运行时不再改写 `nativeTheme.themeSource`（避免 DWM 阴影突变）；`renderer/studio.css` 还原左上角品牌图标与圆角胶囊工作区按钮，右侧 `env(titlebar-area-width)` 自适应避让系统三键并在全屏时收起。
+  2. **零子进程本机字体探测与两层分组**：彻底删除 `powershell.exe` / `child_process` 枚举脚本与 `fonts:list` IPC；`defaultSession` 仅对本地 `http://127.0.0.1:` 放行 `local-fonts`；前端改用 `window.queryLocalFonts()` 懒加载缓存 + Canvas 预设兜底，「推荐字体（未搜索隐藏未安装项）+ 其他本机字体（中文槽位 CJK 优先排序）」，加粗前移分组标题并添加细胶囊灰线分隔。
+  3. **暗潮动画、顶栏微动效与设置页精修**：全入口（顶栏/设置页/浅色开纯黑）统一接入 `document.startViewTransition` 暗潮斜向切换（`1050ms/960ms`，过渡期冻结子元素 transition + 延迟 `persistPreferences` + `rAF` 光环防首帧卡顿）；置顶图钉改为无叠点 `bi-pin-angle` ↔ `bi-pin-fill` 扎入/拔出动效；设置页吸顶导航增加 `1px` 哨兵驱动 `.is-stuck` 四面圆角/顶平底圆过渡；底部留白区挂载 45% 透明度线稿咖啡杯（`clipPath` 防穿模）与 22 枚呼吸星尘装饰（测量锚点改至 `#settings-about-card` 零影响导航定位）；修复 `#new-post-btn` 悬停全白；自定义强调色并入主题色胶囊托盘（上限 4 枚 + 重置按钮）；全局字体说明加 `text-wrap: pretty`。
+  4. **状态文案与版本页秒开**：文章状态三语由「可发布 / Ready」统一改为「公开 / Public」（保留 `value="ready"`）；`core/git.mjs` 新增只读异步并发函数（`status --porcelain=v2`、`for-each-ref`、合并详情 `show`、非阻塞 `execFile`），接入 `server/bridge.mjs`；前端增加工作区级 `publishSnapshot` 首帧秒显 + 空闲 600ms 预热，仅在 HEAD 变化或切换工作区时失效 `commitDetailCache`。
+- 验证结果：`npm run check`（13 个文件语法校验 + 4 项 `i18n.test.mjs`）通过，`npm test` 18/18 全部通过（含新增异步/同步 Git 结果一致性测试）；实测版本页冷启动主进程阻塞从 `960.3ms` 降至 `0ms`（非阻塞总耗时 `176ms`：快照+部署 `104.8ms`、详情 `71.2ms`）。
+- 踩坑提醒：Windows 沙盒下运行 `git` 裸仓库测试会触发 `sh.exe 0xC0000022`，需在沙盒外执行 `npm test`；写操作仍维持同步串行以防并发写坏 `.git/index.lock`。
+- 交接建议：待用户在 Windows 11 实机验收 `v2.0.4-beta.6`（单层一体顶栏与 Snap Layouts、杀软零拦截、暗潮流畅度与无阴影突变、版本页秒开手感）后，决定收口 `v2.0.4` 正式版并推送 GitHub。
+
 ### 2026-12-27 | v2.0.4-beta.5 | GPT（Codex）
 
 - 关联提交: 013e154（系统窗口、本机字体和下拉滚动修复）。本地先行版标签 `v2.0.4-beta.5`。
