@@ -5,6 +5,16 @@ All notable changes to **HoshinoStudio Desktop** will be documented in this file
 
 ## [Unreleased]
 
+## [2.0.2-beta.3] - 2026-12-27 [by GPT]
+
+### Added
+- 写作台实时预览支持拖动图片和公式调整位置，按源码区间区分重复内容，支持撤销。
+- 双击公式或通过工具栏打开 KaTeX 编辑器。支持行内与独立公式切换、五种模板、即时预览、错误提示和键盘应用或取消。
+
+### Changed
+- [by GPT] 文章「打开」分段按钮加宽并改用线框图标。字号滑块和页面滚动条支持悬停缩放，简化主题和背景提示。
+- [by GPT] 设置页新增「重新读取」，保存管理器 `.env.local` 后可刷新密钥状态与模型列表，无需重启。
+
 ## [2.0.2-beta.2] - 2026-12-27 [by GPT]
 
 ### Added
