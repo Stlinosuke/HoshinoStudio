@@ -3,6 +3,19 @@
 All notable changes to **HoshinoStudio Desktop** will be documented in this file.
 本项目由用户策划，并由 **Gemini & GPT 交叉维护**（交接上下文见 [COLLAB_LOG.md](./COLLAB_LOG.md)）。
 
+## [2.0.4-beta.5] - 2026-12-27 [by GPT]
+
+### Added
+- 字体菜单可按中英文别名搜索系统字体。首次展开时异步加载并缓存，重启后保留所选字体。
+
+### Changed
+- Windows 改用独立的系统标题栏，由系统绘制边框、阴影与圆角，接管窗口三键和最大化、还原操作。下方工具栏继续提供工作区、主题与置顶操作。
+- 中文与等宽预览改用中性示例，区分 Microsoft YaHei 和 Microsoft YaHei UI。
+
+### Fixed
+- 修复按字宽检测导致已安装字体误报不可用、默认字体回退提示不准确的问题。
+- 下拉列表改为内层滚动，滚动条与外层圆角保持间距。
+
 ## [2.0.4-beta.4] - 2026-12-27 [by Gemini]
 
 ### Added
