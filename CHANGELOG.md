@@ -3,7 +3,10 @@
 All notable changes to **HoshinoStudio Desktop** will be documented in this file.
 本项目由用户策划，并由 **Gemini & GPT 交叉维护**（交接上下文见 [COLLAB_LOG.md](./COLLAB_LOG.md)）。
 
-## [Unreleased]
+## [2.0.3] - 2026-12-27 [by Gemini]
+
+### Fixed
+- 修复新建文章弹窗（`#text-dialog`）无法输入标题的问题：显式聚焦输入框、阻止中文输入法回车误提交，并将离页确认与工作区移除确认从会触发 Windows Electron 失焦锁死的原生 `window.confirm()` 改为页内 `<dialog>` 确认框。
 
 ## [2.0.2] - 2026-12-27 [by GPT]
 
