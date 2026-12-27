@@ -62,7 +62,7 @@ export function listPosts(workspaceDir) {
   });
 }
 
-export function createPost(workspaceDir, { title, description = '', section = 'blog', category, tags = [], cover = '', math = false, draft = true }) {
+export function createPost(workspaceDir, { title, author, description = '', section = 'blog', category, tags = [], cover = '', math = false, draft = true }) {
   const { postsDir } = getWorkspacePaths(workspaceDir);
   fs.mkdirSync(postsDir, { recursive: true });
   const abbrlink = generateAbbrlink(title);
@@ -79,7 +79,7 @@ export function createPost(workspaceDir, { title, description = '', section = 'b
     topic: category || secMeta.defaultCategory,
     tags,
     ...(cover ? { cover, banner: cover } : {}),
-    author: 'Author',
+    author: String(author || 'Author').trim(),
     abbrlink,
     ...(math ? { math: true } : {}),
     ...(draft ? { draft: true } : {}),

@@ -1,6 +1,6 @@
 {
   "name": "hoshino-studio-desktop",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "private": true,
   "type": "module",
   "main": "electron/main.mjs",
@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "check": "node --check electron/main.mjs && node --check electron/preload.cjs && node --check core/git.mjs && node --check core/posts.mjs && node --check server/bridge.mjs && node --check renderer/i18n.js && node --check renderer/preview.js && node --check renderer/app.js"
+    "test": "node --test tests/preview.test.mjs tests/workbench.test.mjs tests/i18n.test.mjs",
+    "check": "node --check electron/desktop.mjs && node --check electron/main.mjs && node --check electron/preload.cjs && node --check core/logger.mjs && node --check core/git.mjs && node --check core/posts.mjs && node --check server/bridge.mjs && node --check renderer/i18n.js && node --check renderer/preview.js && node --check core/images.mjs && node --check renderer/preferences.js && node --check renderer/publishing.js && node --check renderer/app.js && node --test tests/i18n.test.mjs"
   },
   "dependencies": {
     "codemirror": "^5.65.19",

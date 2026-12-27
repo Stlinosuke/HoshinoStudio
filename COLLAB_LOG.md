@@ -13,6 +13,91 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-27 | v2.0.4（正式版）| Gemini（Antigravity）
+
+- 关联提交: 0dd1958（收口修复：折叠导航悬停发白、预览公式拖拽串位与晃动、加粗字重及首次暗潮卡顿）。正式版本标签 `v2.0.4`，已推送至 `origin`。
+- 完成内容：
+  1. **折叠导航与拖拽动效**：`studio.css` 将 `.rail.is-collapsed.is-hover-open` 背景从 `--overlay` 改为 `--glass-chrome` / `--fl-chrome` 解决悬停发白；为 `.preview-media.is-dragging` 补齐 `cardWobble` 缩放晃动动画与行内 `inline-block`；移除 `.preview-media .katex-display` 的 `pointer-events: auto`，将横向滚动与 `user-select: none` 移至外层以支持直接拖动独立公式。
+  2. **预览拖拽精确性与加粗修复**：`preview.js` 的 `moveSource()` 在移出行内元素后自动清理紧贴强调标记的边界空白（新增单测）；`app.js` 的 `syncBlockIndices()` 补齐顶层节点自身 `data-media` 同步，根治独立公式被复用后拖动却挪动行内公式的串位 Bug；`buildWeightFaceRules()` 仅保留 `400` 回退空后缀，恢复缺失独立粗体字重时的合成加粗。
+  3. **首次暗潮切换性能优化**：将 `html.theme-transitioning` 通配符收窄为精准选择器，增加 `will-change: clip-path`；启动就绪 `1000ms` 后空闲静默执行 `warmUpViewTransition()` 预热 GPU 遮罩管线，并将原生三键 `setTitleBarTheme` 计时移入 `transition.ready`。
+  4. **正式版收口**：合并 `v2.0.4-alpha.1` ~ `v2.0.4-beta.6` 与本轮修复发布正式版 `v2.0.4`（`package.json`、`CHANGELOG.md`、`COLLAB_LOG.md` 同步更新）。
+- 验证结果：`npm run check`（13 个文件语法校验 + 4 项 `tests/i18n.test.mjs`）通过，`npm test` 19/19 全部通过。
+- 交接建议：`v2.0.4` 已收口发布并推送。后续可按用户需求规划下一阶段功能（如 `electron-builder` 一键打包 `.exe`、空文件夹建站向导、文章快照时光机或真实 AI 润色联调）。
+
+### 2026-12-27 | v2.0.4-beta.6 | Gemini（Antigravity）
+
+- 关联提交: 05d7a57（单层一体标题栏、零子进程本机字体探测、暗潮切换与设置页装饰、主题色托盘整合、文章状态改为草稿/公开、版本与部署异步并发秒开）。本地先行版标签 `v2.0.4-beta.6`。
+- 完成内容：
+  1. **Windows 11 单层一体标题栏**：`electron/desktop.mjs` 导出 `TITLEBAR_HEIGHT = 44` 与 `getTitleBarOverlay(dark)`，改为 `titleBarStyle: 'hidden'` + `titleBarOverlay`（透明叠加、不透明宿主）；`electron/main.mjs` 透传 `fullScreen` 且运行时不再改写 `nativeTheme.themeSource`（避免 DWM 阴影突变）；`renderer/studio.css` 还原左上角品牌图标与圆角胶囊工作区按钮，右侧 `env(titlebar-area-width)` 自适应避让系统三键并在全屏时收起。
+  2. **零子进程本机字体探测与两层分组**：彻底删除 `powershell.exe` / `child_process` 枚举脚本与 `fonts:list` IPC；`defaultSession` 仅对本地 `http://127.0.0.1:` 放行 `local-fonts`；前端改用 `window.queryLocalFonts()` 懒加载缓存 + Canvas 预设兜底，「推荐字体（未搜索隐藏未安装项）+ 其他本机字体（中文槽位 CJK 优先排序）」，加粗前移分组标题并添加细胶囊灰线分隔。
+  3. **暗潮动画、顶栏微动效与设置页精修**：全入口（顶栏/设置页/浅色开纯黑）统一接入 `document.startViewTransition` 暗潮斜向切换（`1050ms/960ms`，过渡期冻结子元素 transition + 延迟 `persistPreferences` + `rAF` 光环防首帧卡顿）；置顶图钉改为无叠点 `bi-pin-angle` ↔ `bi-pin-fill` 扎入/拔出动效；设置页吸顶导航增加 `1px` 哨兵驱动 `.is-stuck` 四面圆角/顶平底圆过渡；底部留白区挂载 45% 透明度线稿咖啡杯（`clipPath` 防穿模）与 22 枚呼吸星尘装饰（测量锚点改至 `#settings-about-card` 零影响导航定位）；修复 `#new-post-btn` 悬停全白；自定义强调色并入主题色胶囊托盘（上限 4 枚 + 重置按钮）；全局字体说明加 `text-wrap: pretty`。
+  4. **状态文案与版本页秒开**：文章状态三语由「可发布 / Ready」统一改为「公开 / Public」（保留 `value="ready"`）；`core/git.mjs` 新增只读异步并发函数（`status --porcelain=v2`、`for-each-ref`、合并详情 `show`、非阻塞 `execFile`），接入 `server/bridge.mjs`；前端增加工作区级 `publishSnapshot` 首帧秒显 + 空闲 600ms 预热，仅在 HEAD 变化或切换工作区时失效 `commitDetailCache`。
+- 验证结果：`npm run check`（13 个文件语法校验 + 4 项 `i18n.test.mjs`）通过，`npm test` 18/18 全部通过（含新增异步/同步 Git 结果一致性测试）；实测版本页冷启动主进程阻塞从 `960.3ms` 降至 `0ms`（非阻塞总耗时 `176ms`：快照+部署 `104.8ms`、详情 `71.2ms`）。
+- 踩坑提醒：Windows 沙盒下运行 `git` 裸仓库测试会触发 `sh.exe 0xC0000022`，需在沙盒外执行 `npm test`；写操作仍维持同步串行以防并发写坏 `.git/index.lock`。
+- 交接建议：待用户在 Windows 11 实机验收 `v2.0.4-beta.6`（单层一体顶栏与 Snap Layouts、杀软零拦截、暗潮流畅度与无阴影突变、版本页秒开手感）后，决定收口 `v2.0.4` 正式版并推送 GitHub。
+
+### 2026-12-27 | v2.0.4-beta.5 | GPT（Codex）
+
+- 关联提交: 013e154（系统窗口、本机字体和下拉滚动修复）。本地先行版标签 `v2.0.4-beta.5`。
+- Windows 使用标准标题栏和不透明宿主，去掉宿主 Acrylic 和覆盖式三键。应用内玻璃独立保留。字体首次展开才读取，支持别名检索与按家族保存，更新预览文案并内收滚动条。
+- `npm run check` 与 17 项测试通过。隔离 Electron 窗口完成最大化、最小化、恢复最大化与还原尺寸测试。实测 333 个字体家族，验证别名检索、华文宋体重载保留和三种材质的滚动边界。
+- 注意字体目录按进程缓存，新装字体需重启。系统外框不在网页截图内，下一步在用户桌面核对 Windows 11 的圆角、描边、阴影及悬停分区。不要在客户端重新叠加三键。
+
+### 2026-12-27 | v2.0.4-beta.4 | Gemini（Antigravity）
+
+- 关联提交: b0f263f（Windows 原生标题栏覆盖、统一下拉箭头动画、unicode-range 字体隔离与本机检测、全量英文补齐与静态 i18n 检查）。先行版里程碑由本地标签 `v2.0.4-beta.4` 标识。
+- 完成内容：
+  1. **Windows 原生窗口体验**：`electron/main.mjs` 在 `win32` 下改用 `titleBarStyle: 'hidden'` + `titleBarOverlay`（`color: '#00000000'`、`height: 47`），新增 `window:setTitleBarTheme` IPC 随深浅模式动态更新 `symbolColor`；`window:getState` / `window:stateChanged` 下发 `nativeTitleBar` 与 `maximized` 状态，前端挂 `html.native-titlebar` 为右侧系统三键预留 `146px` 并隐藏自绘最小化/最大化/关闭，保留工作区、主题、置顶按钮。
+  2. **统一下拉箭头动画**：在 `showMenu`、`closeFloatingMenu`、`togglePanel`、`closePanels` 与 `postActionIcon('chevron')` 统一同步 `.is-open` / `aria-expanded` 与 `.dropdown-arrow`，CSS 统一 `200ms cubic-bezier(0.22, 1, 0.36, 1)` 顺时针 180° 展开 / 逆时针复位（尊重 `prefers-reduced-motion`）。
+  3. **字体系统重构**：`renderer/app.js` 注入动态 `#studio-font-faces` 使用 `unicode-range` 隔离 Latin 与 CJK（支持 400/500/600/700 字重映射），默认改为全局 `Google Sans / Segoe UI` + `MiSans`、源码编辑器 `JetBrains Mono` + `MiSans`（不主动指定微软雅黑）；新增按需缓存的 Canvas + `document.fonts` 本机字体检测，未安装字体在下拉框标注「不可用」并禁用误选；新增中英文与等宽三行实时预览卡片；`renderer/preferences.js` 增补白名单 `fontMap` 并修复 `saveFontPreferences` 持久化至桌面配置（兼容旧版 `fonts` 索引）。
+  4. **彻底补齐英文与静态检查**：补齐 AI 模型读取状态、Ollama、AI 对话/划词、图库/友链/工作区、Git 状态、主进程原生右键菜单与对话框（`MAIN_I18N`）、以及三语 `pref.notes`（三语各 627 键对齐）；新增 `tests/i18n.test.mjs` 并接入 `npm run check` 与 `npm test`。
+- 验证结果：`npm run check`（12 份源码语法校验 + 4 项静态 i18n 校验）全部通过；`npm test`（`preview.test.mjs` 6 项 + `workbench.test.mjs` 5 项 + `i18n.test.mjs` 4 项，共 15 项测试）15/15 全部通过。
+- 踩坑提醒：Windows 原生 `titleBarOverlay` 的悬停 Snap Layouts、系统圆角与最大化/最小化动画需在真实 Windows 11 桌面实机验收；若某些高 DPI 下 `padding-right: 146px` 边距需微调，可直接调整 `studio.css` 中 `html.native-titlebar .topbar`。
+- 交接建议：待用户实机验收 `v2.0.4-beta.4` 的 Win11 原生窗口手感、箭头动效、字体隔离与 English 界面，无明显瑕疵即可收口 `v2.0.4` 正式版并推送 GitHub。
+
+### 2026-12-27 | v2.0.4-beta.3 | GPT（Codex）
+
+- 关联提交: 0f54d3c
+- 固定页面底板，取消全页平移和强制重排。两处工作区入口共用全窗加载与淡出，普通模式最短 700 ms。确认框按风险分级，异步任务锁定按钮，性能模式关闭背景模糊。
+- 修复设置导航吸顶和末栏定位，拆分写作和图片设置。邮箱临时展开 6 秒，新增本版说明和开源致谢。
+- 踩坑提醒：导航补白以容器最后一个子元素为准。切换工作区不应重载相同壁纸。危险操作默认聚焦取消，异步提交需传入 `run`。
+- 验证了语法、11 项测试、三语各 534 键、隔离 Electron 双入口切换、暗色弹窗、构建失败拦截、临时仓库提交与合并、三组窗口和字号下的导航。测试环境使用软件渲染，建议下一轮在实际显卡及自定义壁纸下验收过渡流畅度。
+
+### 2026-12-27 | v2.0.4-beta.2 | GPT（Codex）
+
+- 关联提交: 400b848
+- 完成设置六分区、自定义色、写作与媒体偏好、工作区改名与切换过渡、通知和玻璃高光修复。版本页提供勾选提交、差异摘要、发布前检查、同步和部署抽屉、多分支时间线与合并。
+- 注意按路径提交包含选中文件的所有磁盘改动。合并详情对比第一父提交。远程历史读取本地跟踪引用，推送成功后仍需到平台确认部署。
+- 验证通过 `npm run check`、11 项测试、三语各 492 个键和隔离 Electron 回归，覆盖双入口工作区切换、改名、偏好恢复、历史位置、构建失败拦截、提交与合并。Git 推送只使用临时本地裸仓库。
+- 交接建议在真实环境验收高缩放、长分支名、AI 模型返回和远程部署。测试窗口仍有 Electron 内容安全策略开发警告。
+
+### 2026-12-27 | v2.0.4-beta.1 | Gemini（Antigravity）
+
+- 关联提交: 5155c8a（右上角通知与详情弹窗、分支下拉精简、弹窗语义图标、全量三语 i18n）。先行版里程碑由本地标签 `v2.0.4-beta.1` 标识。
+- 完成内容：
+  1. 右上角堆叠通知（`pushNotification`）：左 4px 绿/黄/红状态条 + Bootstrap SVG 图标 + 底部 `scaleX(1→0)` 从右往左倒计时灰条（悬停同步暂停 CSS 动画与 JS 定时器）；点击通知关闭 Toast 并弹出居中玻璃详情框 `#notify-detail-dialog`（带全局灰色 `::backdrop` 遮罩、可滚动日志、复制详情、打开日志目录、关闭）；
+  2. `core/git.mjs` 的 `runBuildCheck` 传入 `NO_COLOR=1` 并剥离 ANSI 转义序列、提取页数/耗时或首条错误摘要；移除页面常驻 `#build-log` 黑框，构建/推送/拉取/同步/提交统一接入右上角通知；
+  3. 精简 `#git-branch-select`：仅展示本地分支（纯分支名）与本地尚未检出的远程分支；本地/远程历史切换胶囊显示具体分支与远程引用；
+  4. `#text-dialog` 确认/提示弹窗新增 42px 语义色底 + Bootstrap ⚠ / ℹ SVG 大图标；
+  5. `renderer/i18n.js` 扩展至 394 条三语全对齐字典，支持 `{param}` 插值与 `data-i18n-tip` / `data-i18n-title`，补齐 `index.html`（256 处）与 `app.js`（114 处）动态文案并在切换语言时全量即时刷新。
+- 验证结果：`npm run check`（9 个脚本全过）、`node --test tests/preview.test.mjs`（6/6 通过）、三语字典与 HTML/JS 键名一致性脚本校验 0 缺失通过。
+- 交接建议：待用户实机验收 `v2.0.4-beta.1`（尤其是右上角通知动效、悬停暂停、点击详情遮罩、构建检查与 English 界面），无问题即可收口发正式版 `v2.0.4` 并推送远程。
+
+### 2026-12-27 | v2.0.4-alpha.1 | Gemini（Antigravity）
+
+- 关联提交: b8eb848（6 项体验修复 + 后台调试日志）。先行版里程碑由本地标签 `v2.0.4-alpha.1` 标识。
+- 完成内容：
+  1. 关闭窗口确认改为 `window:request-close` / `window:confirm-close` IPC 驱动页内玻璃 `<dialog>`，并将 `renderer/app.js` 剩余全部原生 `confirm()` / `alert()` 替换为 `askConfirm()` / `showNotice()`；
+  2. 重置 `#preview-content .preview-editable:hover::after` 的 `bottom/left/width/height/opacity/line-height/transform`，修复 `.quot-box::after` 样式碰撞；
+  3. 预览区改为 `patchPreviewDom()` 顶层块级增量复用 + 已解码 `<img>` 节点挽救 + 80ms 防抖，服务端 `/img/` 与 `/assets/` 增加 `ETag` / `304` 缓存，根治打字闪图；
+  4. 固定 `.git-files-card` / `.git-diff-card` 为 `420px`，解决切换 Diff 整页跳动；
+  5. `core/git.mjs` 扩展 `getCommitHistory(ws, limit, ref)` 与未推送标记，`server/bridge.mjs` 新增 `GET /api/git/history?ref=...`，前端新增「本地 / 远程」提交历史视角切换并联动远程仓库下拉框；
+  6. 清理推送 Toast 与版本页副标题里的「部署状态未知」文案；
+  7. 新增 `core/logger.mjs` 与设置页「调试」分组，默认写日志至 `<软件目录>/debug/logs`（只读目录时回退 `userData/debug/logs`），已将 `debug/` 加入 `.gitignore`。
+- 验证结果：`npm run check`（9 个脚本全过）+ 独立临时目录 Node 冒烟测试（日志密钥脱敏、`/img/` ETag+304、`/api/debug/*`、`/api/git/history?ref=origin/main`）全部通过。
+- 踩坑提醒：后续预览内若新增卡片/媒体事件，请使用属性赋值（如 `node.onclick = ...`）而非 `addEventListener`，否则被增量复用的块会叠加重复监听器。
+- 交接建议：待用户在 Windows 实机验收 6 项修复与调试日志后，再决定收口 `v2.0.4` 正式版或继续补修。
+
 ### 2026-12-27 | v2.0.3 | Gemini（Antigravity）
 
 - 关联提交: eef7b15（弹窗输入与焦点修复）。正式版本提交由 `v2.0.3` 标签标识。

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { getWorkspacePaths } from './workspace.mjs';
 
 const DEFAULT_VERCEL_JSON = {
@@ -48,51 +48,170 @@ jobs:
 `;
 
 function runGit(workspaceDir, args) {
-  return spawnSync('git', args, { cwd: workspaceDir, encoding: 'utf8' });
+  return spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: workspaceDir, encoding: 'utf8', windowsHide: true });
 }
 
-export function getDetailedGitStatus(workspaceDir) {
-  const res = runGit(workspaceDir, ['status', '--porcelain', '-uall']);
+function runGitAsync(workspaceDir, args) {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['-c', 'core.quotePath=false', ...args],
+      { cwd: workspaceDir, encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout = '', stderr = '') => {
+        const status = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
+        resolve({ status, stdout, stderr: stderr || (err && !stdout ? err.message : '') });
+      }
+    );
+  });
+}
+
+function nthSpaceTail(line, count) {
+  let idx = -1;
+  for (let i = 0; i < count; i++) {
+    idx = line.indexOf(' ', idx + 1);
+    if (idx === -1) return '';
+  }
+  return line.slice(idx + 1);
+}
+
+function parsePorcelainV2(stdout) {
+  let branch = '';
+  let upstream = '';
+  let ahead = null;
+  const files = [];
+  for (const line of String(stdout || '').split('\0')) {
+    if (!line) continue;
+    if (line.startsWith('# branch.head ')) {
+      const head = line.slice(14).trim();
+      branch = head === '(detached)' ? 'HEAD' : head;
+    } else if (line.startsWith('# branch.upstream ')) {
+      upstream = line.slice(18).trim();
+    } else if (line.startsWith('# branch.ab ')) {
+      const m = line.match(/\+(\d+)\s+-\d+/);
+      if (m) ahead = Number(m[1]);
+    } else if (line.startsWith('1 ')) {
+      const x = line[2];
+      const y = line[3];
+      const filePath = nthSpaceTail(line, 8);
+      if (!filePath) continue;
+      files.push({
+        path: filePath,
+        deleted: y === 'D' || (x === 'D' && y === '.'),
+        staged: x !== '.',
+        unstaged: y !== '.',
+        untracked: false,
+      });
+    } else if (line.startsWith('u ')) {
+      const filePath = nthSpaceTail(line, 10);
+      if (!filePath) continue;
+      files.push({
+        path: filePath,
+        deleted: false,
+        staged: true,
+        unstaged: true,
+        untracked: false,
+      });
+    } else if (line.startsWith('? ')) {
+      const filePath = line.slice(2);
+      if (!filePath) continue;
+      files.push({
+        path: filePath,
+        deleted: false,
+        staged: false,
+        unstaged: true,
+        untracked: true,
+      });
+    }
+  }
+  return { branch: branch || 'HEAD', upstream, ahead: upstream ? ahead : null, files };
+}
+
+function parseHistoryOutput(stdout, unpushedSet) {
+  return String(stdout || '')
+    .split('\x1e')
+    .map((r) => r.trim())
+    .filter(Boolean)
+    .map((rec) => {
+      const [fullHash = '', hash = '', date = '', relDate = '', author = '', refs = '', parents = '', subject = '', body = ''] = rec.split('\x1f');
+      const cleanFull = fullHash.trim();
+      return {
+        fullHash: cleanFull,
+        parents: parents.split(' ').filter(Boolean),
+        hash: hash.trim(),
+        date: date.trim(),
+        relDate: relDate.trim(),
+        author: author.trim(),
+        refs: refs.trim(),
+        subject: subject.trim(),
+        body: body.trim(),
+        message: subject.trim(),
+        unpushed: unpushedSet.has(cleanFull),
+      };
+    });
+}
+
+function parseRemoteOutput(stdout) {
+  const map = new Map();
+  for (const line of String(stdout || '').split(/\r?\n/)) {
+    const m = line.match(/^(\S+)\s+(\S+)\s+\((fetch|push)\)/);
+    if (m && !map.has(m[1])) map.set(m[1], m[2]);
+  }
+  return [...map.entries()].map(([name, url]) => ({ name, url }));
+}
+
+export function getDetailedGitStatus(workspaceDir, brief = false) {
+  const res = runGit(workspaceDir, ['status', '--porcelain', '--no-renames', '-z', '-uall']);
   if (res.status !== 0) {
     return { available: false, uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
   }
+  if (brief) return { available: true, count: res.stdout.split('\0').length - 1 };
   const branch = runGit(workspaceDir, ['branch', '--show-current']).stdout.trim() || 'HEAD';
-  const ahead = runGit(workspaceDir, ['rev-list', '--count', '@{upstream}..HEAD']);
+  const upstreamRes = runGit(workspaceDir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
+  const upstream = upstreamRes.status === 0 ? upstreamRes.stdout.trim() : '';
+  const ahead = upstream && runGit(workspaceDir, ['rev-list', '--count', '@{upstream}..HEAD']);
   const files = res.stdout
-    .split(/\r?\n/)
+    .split('\0')
     .filter(Boolean)
     .map((line) => {
       const indexStatus = line[0];
       const workTreeStatus = line[1];
-      let filePath = line.slice(3).trim();
-      if (filePath.startsWith('"') && filePath.endsWith('"')) filePath = filePath.slice(1, -1);
+      const filePath = line.slice(3);
       const untracked = indexStatus === '?' && workTreeStatus === '?';
       return {
         path: filePath,
+        deleted: workTreeStatus === 'D' || (indexStatus === 'D' && workTreeStatus === ' '),
         staged: !untracked && indexStatus !== ' ',
         unstaged: untracked || workTreeStatus !== ' ',
         untracked,
       };
     });
-  return { available: true, branch, files, ahead: ahead.status === 0 ? Number(ahead.stdout.trim()) : null };
+  return { available: true, branch, upstream, files, ahead: ahead.status === 0 ? Number(ahead.stdout.trim()) : null };
 }
 
-export function getFileDiff(workspaceDir, filePath, staged = false) {
+export function getFileDiff(workspaceDir, filePath, staged = false, combined = false) {
   const safePath = filePath.replace(/\\/g, '/');
   const fullPath = path.resolve(workspaceDir, safePath);
-  if (!fullPath.startsWith(path.resolve(workspaceDir))) throw new Error('非法文件路径');
+  if (!fullPath.startsWith(path.resolve(workspaceDir) + path.sep)) throw new Error('非法文件路径');
 
-  const statusLine = runGit(workspaceDir, ['status', '--porcelain', '--', safePath]).stdout.trim();
+  const statusLine = runGit(workspaceDir, ['--literal-pathspecs', 'status', '--porcelain', '--', safePath]).stdout.trim();
   if (statusLine.startsWith('??')) {
     if (!fs.existsSync(fullPath)) return '';
+    if (!fs.realpathSync(fullPath).startsWith(fs.realpathSync(workspaceDir) + path.sep)) throw new Error('非法文件路径');
     const stat = fs.statSync(fullPath);
+    if (!stat.isFile()) return '';
     if (stat.size > 200 * 1024) return `--- 新文件（二进制或大于 200KB，共 ${Math.round(stat.size / 1024)} KB）---`;
-    return fs.readFileSync(fullPath, 'utf8').split(/\r?\n/).slice(0, 300).map((l) => `+${l}`).join('\n');
+    const buffer = fs.readFileSync(fullPath);
+    if (buffer.includes(0)) return 'Binary · ' + stat.size + ' B';
+    return buffer.toString('utf8').split(/\r?\n/).slice(0, 300).map((l) => `+${l}`).join('\n');
   }
 
-  const res = runGit(workspaceDir, staged ? ['diff', '--cached', '--', safePath] : ['diff', '--', safePath]);
+  if (combined) {
+    const diff = runGit(workspaceDir, ['--literal-pathspecs', 'diff', 'HEAD', '--', safePath]);
+    if (diff.status === 0) return diff.stdout || '';
+  }
+  const res = runGit(workspaceDir, staged ? ['--literal-pathspecs', 'diff', '--cached', '--', safePath] : ['--literal-pathspecs', 'diff', '--', safePath]);
   if (res.stdout.trim()) return res.stdout;
-  const fallback = runGit(workspaceDir, staged ? ['diff', '--', safePath] : ['diff', '--cached', '--', safePath]);
+  const fallback = runGit(workspaceDir, staged ? ['--literal-pathspecs', 'diff', '--', safePath] : ['--literal-pathspecs', 'diff', '--cached', '--', safePath]);
   return fallback.stdout || '（无文本差异，可能为二进制文件）';
 }
 
@@ -102,7 +221,7 @@ export function stageFile(workspaceDir, filePath) {
 }
 
 export function unstageFile(workspaceDir, filePath) {
-  const res = runGit(workspaceDir, ['reset', 'HEAD', '--', filePath]);
+  const res = runGit(workspaceDir, ['--literal-pathspecs', 'reset', 'HEAD', '--', filePath]);
   if (res.status !== 0) throw new Error(res.stderr || '取消暂存失败');
 }
 
@@ -113,34 +232,57 @@ export function stageAll(workspaceDir) {
 
 export function discardFile(workspaceDir, filePath) {
   const fullPath = path.resolve(workspaceDir, filePath);
-  if (!fullPath.startsWith(path.resolve(workspaceDir))) throw new Error('非法文件路径');
-  const statusLine = runGit(workspaceDir, ['status', '--porcelain', '--', filePath]).stdout.trim();
+  if (!fullPath.startsWith(path.resolve(workspaceDir) + path.sep)) throw new Error('非法文件路径');
+  const statusLine = runGit(workspaceDir, ['--literal-pathspecs', 'status', '--porcelain', '--', filePath]).stdout.trim();
   if (statusLine.startsWith('??')) {
     if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
     return;
   }
-  runGit(workspaceDir, ['reset', 'HEAD', '--', filePath]);
-  const res = runGit(workspaceDir, ['checkout', '--', filePath]);
+  runGit(workspaceDir, ['--literal-pathspecs', 'reset', 'HEAD', '--', filePath]);
+  const res = runGit(workspaceDir, ['--literal-pathspecs', 'checkout', '--', filePath]);
   if (res.status !== 0) throw new Error(res.stderr || '还原失败');
 }
 
-export function getCommitHistory(workspaceDir, limit = 25) {
-  const res = runGit(workspaceDir, [
-    'log',
+export function getCommitHistory(workspaceDir, limit = 25, ref = '', all = false) {
+  const cleanRef = String(ref || '').trim();
+  const args = ['log', '--topo-order'];
+  if (all) args.push('--all');
+  if (cleanRef) {
+    if (cleanRef.startsWith('-') || !/^[A-Za-z0-9._\/@-]+$/.test(cleanRef)) return [];
+    const check = runGit(workspaceDir, ['rev-parse', '--verify', '--quiet', cleanRef]);
+    if (check.status !== 0) return [];
+    args.push(cleanRef);
+  }
+  args.push(
     '-n',
     String(limit),
     '--date=format:%Y-%m-%d %H:%M',
-    '--pretty=format:%H%x1f%h%x1f%ad%x1f%ar%x1f%an%x1f%D%x1f%s%x1f%b%x1e',
-  ]);
+    '--pretty=format:%H%x1f%h%x1f%ad%x1f%ar%x1f%an%x1f%D%x1f%P%x1f%s%x1f%b%x1e'
+  );
+  const res = runGit(workspaceDir, args);
   if (res.status !== 0) return [];
+
+  const unpushedSet = new Set();
+  if (!cleanRef && !all) {
+    const up = runGit(workspaceDir, ['rev-list', '-n', String(limit), '@{upstream}..HEAD']);
+    if (up.status === 0) {
+      for (const line of up.stdout.split(/\r?\n/)) {
+        const h = line.trim();
+        if (h) unpushedSet.add(h);
+      }
+    }
+  }
+
   return res.stdout
     .split('\x1e')
     .map((r) => r.trim())
     .filter(Boolean)
     .map((rec) => {
-      const [fullHash = '', hash = '', date = '', relDate = '', author = '', refs = '', subject = '', body = ''] = rec.split('\x1f');
+      const [fullHash = '', hash = '', date = '', relDate = '', author = '', refs = '', parents = '', subject = '', body = ''] = rec.split('\x1f');
+      const cleanFull = fullHash.trim();
       return {
-        fullHash: fullHash.trim(),
+        fullHash: cleanFull,
+        parents: parents.split(" ").filter(Boolean),
         hash: hash.trim(),
         date: date.trim(),
         relDate: relDate.trim(),
@@ -149,6 +291,7 @@ export function getCommitHistory(workspaceDir, limit = 25) {
         subject: subject.trim(),
         body: body.trim(),
         message: subject.trim(),
+        unpushed: unpushedSet.has(cleanFull),
       };
     });
 }
@@ -166,7 +309,7 @@ export function getCommitDetails(workspaceDir, hash) {
   if (metaRes.status !== 0) throw new Error(metaRes.stderr || '读取 Commit 详情失败');
   const [fullHash = '', shortHash = '', author = '', email = '', date = '', refs = '', subject = '', body = ''] = metaRes.stdout.split('\x1f');
 
-  const filesRes = runGit(workspaceDir, ['show', '--name-status', '--format=', cleanHash]);
+  const filesRes = runGit(workspaceDir, ['show', '--diff-merges=first-parent', '--name-status', '--format=', cleanHash]);
   const files = (filesRes.stdout || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -295,42 +438,80 @@ export function getLatestCommitInfo(workspaceDir) {
   };
 }
 
-export function getCommitDiffContext(workspaceDir, maxChars = 4000) {
+export function getCommitDiffContext(workspaceDir, maxChars = 4000, paths) {
   const detailed = getDetailedGitStatus(workspaceDir);
   const safeFiles = detailed.files.filter((f) => !/(^|\/)\.env(\.|$)/i.test(f.path));
   if (safeFiles.length === 0) return '';
   const staged = safeFiles.filter((f) => f.staged);
   const useStaged = staged.length > 0;
-  const targets = useStaged ? staged : safeFiles;
+  const targets = Array.isArray(paths) ? safeFiles.filter(f => paths.includes(f.path)) : useStaged ? staged : safeFiles;
+  if (!targets.length) return "";
   const summary = targets.map((f) => `- [${f.untracked ? '新增' : f.staged ? '已暂存' : '已修改'}] ${f.path}`).join('\n');
   const diffs = [];
   for (const f of targets.slice(0, 12)) {
     try {
-      const d = getFileDiff(workspaceDir, f.path, useStaged);
+      const d = getFileDiff(workspaceDir, f.path, useStaged, Array.isArray(paths));
       if (d) diffs.push(`### ${f.path}\n${d.slice(0, 900)}`);
     } catch {}
   }
-  return `变更范围：${useStaged ? '已暂存文件' : '工作区未暂存文件'}\n文件列表：\n${summary}\n\n差异片段：\n${diffs.join('\n\n')}`.slice(0, maxChars);
+  return `变更范围：${Array.isArray(paths) ? '选中文件' : useStaged ? '已暂存文件' : '工作区未暂存文件'}\n文件列表：\n${summary}\n\n差异片段：\n${diffs.join('\n\n')}`.slice(0, maxChars);
+}
+
+function stripAnsi(text) {
+  return String(text || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r/g, '');
 }
 
 export function runBuildCheck(workspaceDir) {
   const { astroBin } = getWorkspacePaths(workspaceDir);
-  if (!fs.existsSync(astroBin)) return { ok: false, output: '当前工作区未安装 Astro（请先在该目录运行 npm install）' };
+  if (!fs.existsSync(astroBin)) {
+    return {
+      ok: false,
+      summary: '当前工作区未安装 Astro',
+      output: '当前工作区未安装 Astro（请先在该目录运行 npm install）',
+    };
+  }
   const res = spawnSync(process.execPath, [astroBin, 'build'], {
     cwd: workspaceDir,
     encoding: 'utf8',
-    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
+    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1', NO_COLOR: '1', FORCE_COLOR: '0' },
   });
-  return { ok: res.status === 0, output: (res.stdout || '') + (res.stderr || '') };
+  const ok = res.status === 0;
+  const output = stripAnsi((res.stdout || '') + (res.stderr || '')).trim();
+  let summary = '';
+  if (ok) {
+    const m = output.match(/(\d+)\s+page\(s\)\s+built\s+in\s+([^\s\n]+)/i);
+    summary = m ? `${m[1]} page(s) built in ${m[2]}` : '';
+  } else {
+    const errLine = output
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => /error|failed|exception|cannot find|syntaxerror|typeerror/i.test(l));
+    summary = (errLine || output.split('\n').filter(Boolean).slice(-1)[0] || '').slice(0, 140);
+  }
+  return { ok, summary, output };
 }
 
-export function commitChanges(workspaceDir, { message, tag = '', stageAllFiles = false }) {
+export function commitChanges(workspaceDir, { message, tag = '', stageAllFiles = false, paths, branch }) {
   if (!message || !String(message).trim()) throw new Error('提交说明不能为空');
-  if (stageAllFiles) stageAll(workspaceDir);
-  if (!runGit(workspaceDir, ['diff', '--cached', '--name-only']).stdout.trim()) {
+  if (tag && (!/^v?[\w][\w.-]*$/.test(tag) || runGit(workspaceDir, ['check-ref-format', 'refs/tags/' + tag]).status ||
+      !runGit(workspaceDir, ['show-ref', '--verify', '--quiet', 'refs/tags/' + tag]).status)) throw new Error('标签无效或已存在');
+  if (paths !== undefined) {
+    const current = getDetailedGitStatus(workspaceDir);
+    const known = new Set(current.files.map(f => f.path));
+    if (current.branch !== branch || !Array.isArray(paths) || !paths.length || paths.some(p => !known.has(p))) {
+      throw new Error('分支或文件状态已变化，请刷新后重试');
+    }
+    // 只提交选中的路径，其他文件即使已暂存也不会被带入提交。
+    const fresh = current.files.filter(f => f.untracked && paths.includes(f.path));
+    if (fresh.length) {
+      const add = runGit(workspaceDir, ['--literal-pathspecs', 'add', '--', ...fresh.map(f => f.path)]);
+      if (add.status !== 0) throw new Error(add.stderr || 'git add 失败');
+    }
+  } else if (stageAllFiles) stageAll(workspaceDir);
+  if (!paths && !runGit(workspaceDir, ['diff', '--cached', '--name-only']).stdout.trim()) {
     throw new Error('暂存区为空，请先勾选要提交的文件或点击“全部暂存”');
   }
-  const commit = runGit(workspaceDir, ['commit', '-m', message.trim()]);
+  const commit = runGit(workspaceDir, ['--literal-pathspecs', 'commit', '-m', message.trim(), ...(paths ? ['--only', '--', ...paths] : [])]);
   if (commit.status !== 0) throw new Error(commit.stderr || commit.stdout || 'git commit 失败');
   let tagCreated = '';
   if (tag && String(tag).trim()) {
@@ -411,4 +592,223 @@ export function toggleVercelConfig(workspaceDir, enable) {
   if (enable) fs.writeFileSync(vercelJson, JSON.stringify(DEFAULT_VERCEL_JSON, null, 2) + '\n', 'utf8');
   else if (fs.existsSync(vercelJson)) fs.unlinkSync(vercelJson);
   return getDeployConfig(workspaceDir);
+}
+
+export function gitIdentity(dir) {
+  const read = key => runGit(dir, ['config', '--get', key]).stdout.trim();
+  return { name: read('user.name'), email: read('user.email') };
+}
+
+export function mergeCandidates(dir) {
+  const result = runGit(dir, ['branch', '--no-merged', 'HEAD', '--format=%(refname:short)']);
+  return result.status === 0 ? result.stdout.trim().split(/\r?\n/).filter(Boolean) : [];
+}
+
+export async function getDetailedGitStatusAsync(workspaceDir, brief = false) {
+  if (brief) {
+    const res = await runGitAsync(workspaceDir, ['status', '--porcelain', '--no-renames', '-z', '-uall']);
+    if (res.status !== 0) {
+      return { available: false, uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
+    }
+    return { available: true, count: res.stdout.split('\0').length - 1 };
+  }
+  const res = await runGitAsync(workspaceDir, ['status', '--porcelain=v2', '--branch', '--no-renames', '-z', '-uall']);
+  if (res.status !== 0) {
+    return { available: false, uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
+  }
+  return { available: true, ...parsePorcelainV2(res.stdout) };
+}
+
+export async function getFileDiffAsync(workspaceDir, filePath, staged = false, combined = false) {
+  const safePath = filePath.replace(/\\/g, '/');
+  const fullPath = path.resolve(workspaceDir, safePath);
+  if (!fullPath.startsWith(path.resolve(workspaceDir) + path.sep)) throw new Error('非法文件路径');
+
+  const statusLine = (await runGitAsync(workspaceDir, ['--literal-pathspecs', 'status', '--porcelain', '--', safePath])).stdout.trim();
+  if (statusLine.startsWith('??')) {
+    if (!fs.existsSync(fullPath)) return '';
+    if (!fs.realpathSync(fullPath).startsWith(fs.realpathSync(workspaceDir) + path.sep)) throw new Error('非法文件路径');
+    const stat = fs.statSync(fullPath);
+    if (!stat.isFile()) return '';
+    if (stat.size > 200 * 1024) return `--- 新文件（二进制或大于 200KB，共 ${Math.round(stat.size / 1024)} KB）---`;
+    const buffer = fs.readFileSync(fullPath);
+    if (buffer.includes(0)) return 'Binary · ' + stat.size + ' B';
+    return buffer.toString('utf8').split(/\r?\n/).slice(0, 300).map((l) => `+${l}`).join('\n');
+  }
+
+  if (combined) {
+    const diff = await runGitAsync(workspaceDir, ['--literal-pathspecs', 'diff', 'HEAD', '--', safePath]);
+    if (diff.status === 0) return diff.stdout || '';
+  }
+  const res = await runGitAsync(workspaceDir, staged ? ['--literal-pathspecs', 'diff', '--cached', '--', safePath] : ['--literal-pathspecs', 'diff', '--', safePath]);
+  if (res.stdout.trim()) return res.stdout;
+  const fallback = await runGitAsync(workspaceDir, staged ? ['--literal-pathspecs', 'diff', '--', safePath] : ['--literal-pathspecs', 'diff', '--cached', '--', safePath]);
+  return fallback.stdout || '（无文本差异，可能为二进制文件）';
+}
+
+export async function listBranchesAsync(workspaceDir, currentHint = '') {
+  const res = await runGitAsync(workspaceDir, [
+    'for-each-ref',
+    '--format=%(refname)%09%(HEAD)%09%(upstream:short)',
+    'refs/heads',
+    'refs/remotes',
+  ]);
+  if (res.status !== 0) return { current: '', local: [], remote: [] };
+  const local = [];
+  const remote = [];
+  let current = currentHint || '';
+  for (const line of String(res.stdout || '').split(/\r?\n/)) {
+    if (!line) continue;
+    const [refname = '', head = '', upstream = ''] = line.split('\t');
+    const cleanRef = refname.trim();
+    if (cleanRef.startsWith('refs/heads/')) {
+      const name = cleanRef.slice('refs/heads/'.length);
+      const isCurrent = head.trim() === '*';
+      if (isCurrent && !current) current = name;
+      local.push({ name, isCurrent, upstream: upstream.trim() });
+    } else if (cleanRef.startsWith('refs/remotes/')) {
+      const name = cleanRef.slice('refs/remotes/'.length);
+      if (name && !name.includes('->') && !name.endsWith('/HEAD')) remote.push(name);
+    }
+  }
+  if (!current) {
+    current = (await runGitAsync(workspaceDir, ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim();
+  }
+  return { current, local, remote };
+}
+
+export async function mergeCandidatesAsync(dir) {
+  const result = await runGitAsync(dir, ['branch', '--no-merged', 'HEAD', '--format=%(refname:short)']);
+  return result.status === 0 ? result.stdout.trim().split(/\r?\n/).filter(Boolean) : [];
+}
+
+export async function getCommitHistoryAsync(workspaceDir, limit = 25, ref = '', all = false, aheadHint = null) {
+  const cleanRef = String(ref || '').trim();
+  const args = ['log', '--topo-order'];
+  if (all) args.push('--all');
+  if (cleanRef) {
+    if (cleanRef.startsWith('-') || !/^[A-Za-z0-9._\/@-]+$/.test(cleanRef)) return [];
+    const check = await runGitAsync(workspaceDir, ['rev-parse', '--verify', '--quiet', cleanRef]);
+    if (check.status !== 0) return [];
+    args.push(cleanRef);
+  }
+  args.push(
+    '-n',
+    String(limit),
+    '--date=format:%Y-%m-%d %H:%M',
+    '--pretty=format:%H%x1f%h%x1f%ad%x1f%ar%x1f%an%x1f%D%x1f%P%x1f%s%x1f%b%x1e'
+  );
+  const needUnpushed = !cleanRef && !all && aheadHint !== 0;
+  const [res, up] = await Promise.all([
+    runGitAsync(workspaceDir, args),
+    needUnpushed ? runGitAsync(workspaceDir, ['rev-list', '-n', String(limit), '@{upstream}..HEAD']) : Promise.resolve({ status: 1, stdout: '' }),
+  ]);
+  if (res.status !== 0) return [];
+
+  const unpushedSet = new Set();
+  if (up.status === 0) {
+    for (const line of up.stdout.split(/\r?\n/)) {
+      const h = line.trim();
+      if (h) unpushedSet.add(h);
+    }
+  }
+  return parseHistoryOutput(res.stdout, unpushedSet);
+}
+
+export async function getCommitDetailsAsync(workspaceDir, hash) {
+  const cleanHash = String(hash || '').trim();
+  if (!/^[0-9a-fA-F]{4,40}$/.test(cleanHash)) throw new Error('无效的 Commit Hash');
+  const [combinedRes, statRes] = await Promise.all([
+    runGitAsync(workspaceDir, [
+      'show',
+      '--diff-merges=first-parent',
+      '--name-status',
+      '--date=format:%Y-%m-%d %H:%M',
+      '--pretty=format:%H%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%D%x1f%s%x1f%b%x1e',
+      cleanHash,
+    ]),
+    runGitAsync(workspaceDir, ['show', '--shortstat', '--format=', cleanHash]),
+  ]);
+  if (combinedRes.status !== 0) throw new Error(combinedRes.stderr || '读取 Commit 详情失败');
+  const sepIdx = combinedRes.stdout.indexOf('\x1e');
+  const metaPart = sepIdx >= 0 ? combinedRes.stdout.slice(0, sepIdx) : combinedRes.stdout;
+  const filesPart = sepIdx >= 0 ? combinedRes.stdout.slice(sepIdx + 1) : '';
+  const [fullHash = '', shortHash = '', author = '', email = '', date = '', refs = '', subject = '', body = ''] = metaPart.split('\x1f');
+  const files = filesPart
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split(/\t+/);
+      return { status: parts[0] || 'M', path: parts.slice(1).join(' -> ') };
+    });
+  return {
+    fullHash: fullHash.trim(),
+    hash: shortHash.trim(),
+    author: author.trim(),
+    email: email.trim(),
+    date: date.trim(),
+    refs: refs.trim(),
+    subject: subject.trim(),
+    body: body.trim(),
+    summaryStat: (statRes.stdout || '').trim(),
+    files,
+  };
+}
+
+export async function getGitStatusSnapshotAsync(workspaceDir, brief = false) {
+  if (brief) return getDetailedGitStatusAsync(workspaceDir, true);
+  // 并发执行只读 Git 探测，避免主进程串行等待十余次子进程启动
+  const [status, branchesRaw, history, draftCandidates] = await Promise.all([
+    getDetailedGitStatusAsync(workspaceDir, false),
+    listBranchesAsync(workspaceDir),
+    getCommitHistoryAsync(workspaceDir, 100, '', false, null),
+    mergeCandidatesAsync(workspaceDir),
+  ]);
+  if (!status.available) return status;
+  const branches = branchesRaw.current ? branchesRaw : { ...branchesRaw, current: status.branch };
+  const drafts = ['main', 'master'].includes(status.branch) ? draftCandidates : [];
+  let tag = '';
+  for (const item of history) {
+    const tagRef = item.refs.split(',').map((s) => s.trim()).find((r) => r.startsWith('tag: '));
+    if (tagRef) {
+      tag = tagRef.slice(5).trim();
+      break;
+    }
+  }
+  if (!tag) {
+    const tagRes = await runGitAsync(workspaceDir, ['describe', '--tags', '--abbrev=0']);
+    if (tagRes.status === 0) tag = tagRes.stdout.trim();
+  }
+  const latest = {
+    commit: history[0] ? `${history[0].hash} ${history[0].subject}`.trim() : '无提交记录',
+    tag: tag || '无标签',
+  };
+  return { ...status, branches, drafts, history, latest };
+}
+
+export async function getDeployConfigAsync(workspaceDir) {
+  const { ghWorkflow, vercelJson } = getWorkspacePaths(workspaceDir);
+  const res = await runGitAsync(workspaceDir, ['remote', '-v']);
+  const remotes = res.status === 0 ? parseRemoteOutput(res.stdout) : [];
+  const origin = remotes.find((r) => r.name === 'origin')?.url || remotes[0]?.url || '';
+  return {
+    hasGithubWorkflow: fs.existsSync(ghWorkflow),
+    hasVercelJson: fs.existsSync(vercelJson),
+    remotes,
+    vercelImportUrl: origin ? `https://vercel.com/new/import?s=${encodeURIComponent(origin.replace(/\.git$/, ''))}` : 'https://vercel.com/new',
+  };
+}
+
+export function mergeDraft(dir, { source, target }) {
+  const current = getDetailedGitStatus(dir);
+  if (!runGit(dir, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).status) throw new Error('请先完成正在进行的合并');
+  if (current.files.length || !['main', 'master'].includes(target) || target !== current.branch ||
+      !mergeCandidates(dir).includes(source)) throw new Error('请先切换到干净的主分支，并确认草稿尚未合并');
+  const result = runGit(dir, ['merge', '--no-ff', '-m', 'content: 合并草稿 ' + source, '--', 'refs/heads/' + source]);
+  if (result.status !== 0) {
+    if (!runGit(dir, ['rev-parse', '--verify', 'MERGE_HEAD']).status) runGit(dir, ['merge', '--abort']);
+    throw new Error(result.stderr || result.stdout || '合并失败');
+  }
+  return { output: result.stdout };
 }

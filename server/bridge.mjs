@@ -19,17 +19,17 @@ import {
 import { listImages, listImagesWithUsage, importImageBuffer, deleteImage } from '../core/images.mjs';
 import { listFriends, addFriend, removeFriend } from '../core/friends.mjs';
 import {
-  getDetailedGitStatus,
-  getFileDiff,
+  getDetailedGitStatus, getGitStatusSnapshotAsync, gitIdentity, mergeDraft, mergeCandidates,
+  getFileDiff, getFileDiffAsync,
   stageFile,
   unstageFile,
   stageAll,
   discardFile,
-  getCommitHistory,
-  getCommitDetails,
+  getCommitHistory, getCommitHistoryAsync,
+  getCommitDetails, getCommitDetailsAsync,
   getLatestCommitInfo,
   getCommitDiffContext,
-  listBranches,
+  listBranches, listBranchesAsync,
   checkoutBranch,
   createBranch,
   deleteBranch,
@@ -42,7 +42,7 @@ import {
   pushChanges,
   addOrUpdateRemote,
   removeRemote,
-  getDeployConfig,
+  getDeployConfig, getDeployConfigAsync,
   toggleGithubWorkflow,
   toggleVercelConfig,
 } from '../core/git.mjs';
@@ -77,17 +77,30 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-function sendFile(res, filePath, cacheable = false) {
+function sendFile(req, res, filePath, cacheMode = 'no-store') {
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     res.writeHead(404);
     res.end('Not Found');
     return;
   }
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, {
-    'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': cacheable ? 'public, max-age=86400' : 'no-store',
-  });
+  const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+  if (cacheMode === true || cacheMode === 'immutable') {
+    headers['Cache-Control'] = 'public, max-age=86400';
+  } else if (cacheMode === 'revalidate') {
+    const stat = fs.statSync(filePath);
+    const etag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
+    headers['ETag'] = etag;
+    headers['Cache-Control'] = 'public, max-age=300';
+    if (req?.headers?.['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+  } else {
+    headers['Cache-Control'] = 'no-store';
+  }
+  res.writeHead(200, headers);
   fs.createReadStream(filePath).pipe(res);
 }
 
@@ -129,7 +142,15 @@ async function checkOllama(baseUrl = 'http://127.0.0.1:11434') {
   }
 }
 
-export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager = null, userDataDir = '', appEnvDir = '' }) {
+export function startBridgeServer({
+  getWorkspace,
+  setWorkspace,
+  workspaceManager = null,
+  userDataDir = '',
+  appEnvDir = '',
+  logger = null,
+  onDebugToggle = null,
+}) {
   let previewProc = null;
   let previewWorkspace = '';
   const resolvedAppEnvDir = appEnvDir || APP_ROOT;
@@ -162,31 +183,39 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
   }
 
   const server = http.createServer(async (req, res) => {
+    const reqStart = Date.now();
+    const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+    const pathname = decodeURIComponent(urlObj.pathname);
+    const method = req.method || 'GET';
+    if (pathname.startsWith('/api/') && pathname !== '/api/debug/log') {
+      res.once('finish', () => {
+        if (!logger?.isEnabled()) return;
+        const level = res.statusCode >= 500 ? 'ERROR' : res.statusCode >= 400 ? 'WARN' : 'INFO';
+        logger.log(level, 'api', `${method} ${pathname}${urlObj.search} -> ${res.statusCode} (${Date.now() - reqStart}ms)`);
+      });
+    }
     try {
       const ws = getWorkspace();
-      const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
-      const pathname = decodeURIComponent(urlObj.pathname);
-      const method = req.method || 'GET';
 
       // 1. 静态界面与离线依赖
-      if (method === 'GET' && pathname === '/') return sendFile(res, path.join(RENDERER_DIR, 'index.html'));
+      if (method === 'GET' && pathname === '/') return sendFile(req, res, path.join(RENDERER_DIR, 'index.html'));
       if (method === 'GET' && pathname.startsWith('/studio/')) {
         const t = safeJoin(RENDERER_DIR, pathname.slice('/studio/'.length));
-        return t ? sendFile(res, t) : sendJson(res, 403, { error: 'Forbidden' });
+        return t ? sendFile(req, res, t) : sendJson(res, 403, { error: 'Forbidden' });
       }
       if (method === 'GET' && pathname === '/vendor/marked.js') {
-        return sendFile(res, fs.existsSync(MARKED_UMD) ? MARKED_UMD : MARKED_MIN, true);
+        return sendFile(req, res, fs.existsSync(MARKED_UMD) ? MARKED_UMD : MARKED_MIN, 'immutable');
       }
       if (method === 'GET' && pathname.startsWith('/vendor/katex/')) {
         const t = safeJoin(KATEX_DIST, pathname.slice('/vendor/katex/'.length));
-        return t ? sendFile(res, t, true) : sendJson(res, 403, { error: 'Forbidden' });
+        return t ? sendFile(req, res, t, 'immutable') : sendJson(res, 403, { error: 'Forbidden' });
       }
       if (method === 'GET' && pathname.startsWith('/vendor/codemirror/')) {
         const t = safeJoin(CODEMIRROR_ROOT, pathname.slice('/vendor/codemirror/'.length));
-        return t ? sendFile(res, t, true) : sendJson(res, 403, { error: 'Forbidden' });
+        return t ? sendFile(req, res, t, 'immutable') : sendJson(res, 403, { error: 'Forbidden' });
       }
       if (method === 'GET' && pathname === '/api/custom-bg') {
-        if (customBgPath && fs.existsSync(customBgPath)) return sendFile(res, customBgPath, false);
+        if (customBgPath && fs.existsSync(customBgPath)) return sendFile(req, res, customBgPath, 'revalidate');
         res.writeHead(404);
         res.end('No Custom Background');
         return;
@@ -196,11 +225,36 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
         return sendJson(res, 200, { cleared: true });
       }
 
-      // 2. 当前工作区图片与样式
+      // 1.5 调试日志 API
+      if (method === 'GET' && pathname === '/api/debug/config') {
+        return sendJson(res, 200, logger ? logger.getStatus() : { enabled: false, logDir: '', logFile: '', files: [] });
+      }
+      if (method === 'POST' && pathname === '/api/debug/config') {
+        const b = await readJsonBody(req);
+        const enabled = Boolean(b.enabled);
+        if (logger) {
+          logger.setEnabled(enabled, { workspace: ws || '' });
+        }
+        onDebugToggle?.(enabled);
+        return sendJson(res, 200, logger ? logger.getStatus() : { enabled, logDir: '', logFile: '', files: [] });
+      }
+      if (method === 'POST' && pathname === '/api/debug/log') {
+        const b = await readJsonBody(req, 256 * 1024);
+        if (logger?.isEnabled()) {
+          logger.log(b.level || 'INFO', b.scope || 'renderer', b.message || '', b.meta);
+        }
+        return sendJson(res, 200, { ok: true });
+      }
+      if (method === 'DELETE' && pathname === '/api/debug/logs') {
+        const removed = logger ? logger.clearLogs() : 0;
+        return sendJson(res, 200, { removed, ...(logger ? logger.getStatus() : {}) });
+      }
+
+      // 2. 当前工作区图片与样式（图片按 ETag + 短期缓存，避免打字重绘闪烁）
       if (method === 'GET' && (pathname.startsWith('/img/') || pathname.startsWith('/assets/'))) {
         if (!ws) return sendJson(res, 404, { error: '未选择工作区' });
         const t = safeJoin(getWorkspacePaths(ws).publicDir, pathname.slice(1));
-        return t ? sendFile(res, t) : sendJson(res, 403, { error: 'Forbidden' });
+        return t ? sendFile(req, res, t, 'revalidate') : sendJson(res, 403, { error: 'Forbidden' });
       }
       if (method === 'GET' && pathname === '/api/blog-styles.css') {
         if (ws && fs.existsSync(getWorkspacePaths(ws).globalCss)) {
@@ -375,7 +429,7 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
         const b = await readJsonBody(req);
         const m = String(b.dataUrl || '').match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
         if (!m) return sendJson(res, 400, { error: '无效图片数据' });
-        return sendJson(res, 201, await importImageBuffer(ws, { buffer: Buffer.from(m[1], 'base64'), originalName: b.filename || 'paste', preset: b.preset || 'cover' }));
+        return sendJson(res, 201, await importImageBuffer(ws, { buffer: Buffer.from(m[1], 'base64'), originalName: b.filename || 'paste', preset: b.preset || 'cover', webp: b.webp, quality: b.quality, naming: b.naming, article: b.article }));
       }
       if (method === 'DELETE' && pathname.startsWith('/api/images/')) {
         return deleteImage(ws, pathname.slice('/api/images/'.length)) ? sendJson(res, 200, { deleted: true }) : sendJson(res, 404, { error: '不存在' });
@@ -391,18 +445,19 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
         return removed ? sendJson(res, 200, { removed, friends: listFriends(ws) }) : sendJson(res, 404, { error: '不存在' });
       }
 
-      // 6. Git 与部署 API
+      // 6. Git 与部署 API（只读路径全部异步并发，不阻塞主进程）
       if (method === 'GET' && pathname === '/api/git/status') {
-        const status = getDetailedGitStatus(ws);
-        if (!status.available) return sendJson(res, 200, status);
-        return sendJson(res, 200, {
-          ...status,
-          branches: listBranches(ws),
-          history: getCommitHistory(ws, 25),
-          latest: getLatestCommitInfo(ws),
-        });
+        const snapshot = await getGitStatusSnapshotAsync(ws, urlObj.searchParams.has('brief'));
+        return sendJson(res, 200, snapshot);
       }
-      if (method === 'GET' && pathname === '/api/git/branches') return sendJson(res, 200, listBranches(ws));
+      if (method === 'GET' && pathname === '/api/git/identity') return sendJson(res, 200, gitIdentity(ws));
+      if (method === 'POST' && pathname === '/api/git/merge') return sendJson(res, 200, mergeDraft(ws, await readJsonBody(req)));
+      if (method === 'GET' && pathname === '/api/git/history') {
+        const ref = urlObj.searchParams.get('ref') || '';
+        const limit = Math.min(100, Math.max(1, Number(urlObj.searchParams.get('limit') || 25) || 25));
+        return sendJson(res, 200, { ref, history: await getCommitHistoryAsync(ws, limit, ref, urlObj.searchParams.has("all")) });
+      }
+      if (method === 'GET' && pathname === '/api/git/branches') return sendJson(res, 200, await listBranchesAsync(ws));
       if (method === 'POST' && pathname === '/api/git/branches/checkout') {
         return sendJson(res, 200, { branches: checkoutBranch(ws, (await readJsonBody(req)).branch) });
       }
@@ -421,7 +476,7 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
         return sendJson(res, 200, pullBranch(ws, (await readJsonBody(req)).remote));
       }
       if (method === 'GET' && pathname.startsWith('/api/git/commit/')) {
-        return sendJson(res, 200, getCommitDetails(ws, pathname.slice('/api/git/commit/'.length)));
+        return sendJson(res, 200, await getCommitDetailsAsync(ws, pathname.slice('/api/git/commit/'.length)));
       }
       if (method === 'POST' && pathname === '/api/git/revert') {
         return sendJson(res, 200, revertCommit(ws, (await readJsonBody(req)).hash));
@@ -431,7 +486,7 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
         return sendJson(res, 200, resetToCommit(ws, b.hash, b.mode));
       }
       if (method === 'GET' && pathname === '/api/git/diff') {
-        return sendJson(res, 200, { diff: getFileDiff(ws, urlObj.searchParams.get('path') || '', urlObj.searchParams.get('staged') === '1') });
+        return sendJson(res, 200, { diff: await getFileDiffAsync(ws, urlObj.searchParams.get('path') || '', urlObj.searchParams.get('staged') === '1', urlObj.searchParams.has('combined')) });
       }
       if (method === 'POST' && pathname === '/api/git/stage') { stageFile(ws, (await readJsonBody(req)).path); return sendJson(res, 200, getDetailedGitStatus(ws)); }
       if (method === 'POST' && pathname === '/api/git/unstage') { unstageFile(ws, (await readJsonBody(req)).path); return sendJson(res, 200, getDetailedGitStatus(ws)); }
@@ -440,7 +495,7 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
       if (method === 'POST' && pathname === '/api/git/build') return sendJson(res, 200, runBuildCheck(ws));
       if (method === 'POST' && pathname === '/api/git/commit') return sendJson(res, 200, commitChanges(ws, await readJsonBody(req)));
       if (method === 'POST' && pathname === '/api/git/push') return sendJson(res, 200, pushChanges(ws, await readJsonBody(req)));
-      if (method === 'GET' && pathname === '/api/deploy/config') return sendJson(res, 200, getDeployConfig(ws));
+      if (method === 'GET' && pathname === '/api/deploy/config') return sendJson(res, 200, await getDeployConfigAsync(ws));
       if (method === 'POST' && pathname === '/api/deploy/remotes') {
         const b = await readJsonBody(req);
         return sendJson(res, 200, { remotes: addOrUpdateRemote(ws, b.name, b.url), config: getDeployConfig(ws) });
@@ -476,7 +531,12 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
             stdio: ['ignore', 'pipe', 'pipe'],
             env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
           });
-          previewProc.on('exit', () => { previewProc = null; });
+          previewProc.stdout?.on('data', (chunk) => logger?.info('preview', chunk.toString('utf8').trim()));
+          previewProc.stderr?.on('data', (chunk) => logger?.warn('preview', chunk.toString('utf8').trim()));
+          previewProc.on('exit', (code) => {
+            logger?.info('preview', `预览服务已退出 (code=${code})`);
+            previewProc = null;
+          });
           await waitForPreviewReady(previewProc, targetUrl, 20000);
         }
         return sendJson(res, 200, { url: 'http://localhost:4321', ready: true });
@@ -532,7 +592,7 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
         const base = String(b.baseUrl || wsEnv.AI_BASE_URL || 'https://api.deepseek.com/v1').trim();
         const model = String(b.model || wsEnv.AI_MODEL || 'deepseek-chat').trim();
         if (provider !== 'ollama' && !serverKey) return sendJson(res, 400, { error: '管理器目录 .env.local 未配置 DEEPSEEK_API_KEY' });
-        const ctx = getCommitDiffContext(ws, 4000);
+        const ctx = getCommitDiffContext(ws, 4000, b.paths);
         if (!ctx) return sendJson(res, 400, { error: '当前没有可总结的 Git 变更' });
         const headers = { 'Content-Type': 'application/json' };
         if (provider !== 'ollama' && serverKey) headers.Authorization = `Bearer ${serverKey}`;
@@ -543,20 +603,22 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
             model,
             temperature: 0.3,
             messages: [
-              { role: 'system', content: '你是 Git 提交说明生成器。严格输出单行 Conventional Commits：英文前缀 + 冒号空格 + 简洁中文说明（如 content: 新增文章、feat: 新增功能、fix: 修复问题），不超过 50 字，无引号无解释。' },
+              { role: 'system', content: '只返回 JSON 对象，type 为 content、feat、fix、style、docs 或 chore。summary 为不带前缀的中文提交说明。' + (b.detail ? '首行简述，空行后分点说明。' : '限单行 50 字。') },
               { role: 'user', content: ctx },
             ],
           }),
         });
         const text = await up.text();
         if (!up.ok) return sendJson(res, up.status, { error: `模型接口报错 (${up.status}): ${text.slice(0, 300)}` });
-        const msg = (JSON.parse(text)?.choices?.[0]?.message?.content || '').trim().split(/\r?\n/)[0].replace(/^["'`]+|["'`]+$/g, '').trim();
+        const msg = (JSON.parse(text)?.choices?.[0]?.message?.content || '').trim().replace(/^["'`]+|["'`]+$/g, '').trim();
         return sendJson(res, 200, { message: msg });
       }
 
       sendJson(res, 404, { error: 'API 不存在' });
     } catch (err) {
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+      const message = err instanceof Error ? err.message : String(err);
+      logger?.error('api', `${method} ${pathname} 异常: ${message}`, err instanceof Error ? err.stack : undefined);
+      sendJson(res, 500, { error: message });
     }
   });
 

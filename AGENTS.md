@@ -42,7 +42,8 @@ HoshinoStudio-Desktop/
 ├── README.md               # 启动与功能说明
 ├── package.json            # 依赖与启动脚本
 ├── electron/
-│   ├── main.mjs            # Electron 主进程（无边框磨砂窗口 / 置顶固定 / 多工作区配置 / 原生右键菜单 / IPC）
+│   ├── main.mjs            # Electron 主进程（Windows 标准窗口 / 置顶固定 / 多工作区配置 / 多语原生右键菜单 / IPC）
+│   ├── desktop.mjs         # 系统窗口参数与本机字体家族枚举缓存
 │   ├── preload.cjs         # 安全预加载桥（contextBridge 暴露窗口控制与桌面原生能力）
 │   ├── icon.svg            # 高对比度任务栏图标源图
 │   └── icon.png            # 窗口与任务栏应用图标
@@ -51,14 +52,20 @@ HoshinoStudio-Desktop/
 │   ├── posts.mjs           # 文章读写 / Front-matter / 字数统计
 │   ├── images.mjs          # sharp 自动压 WebP / 图片引用扫描
 │   ├── friends.mjs         # friends.json 读写
+│   ├── logger.mjs          # 后台调试日志（自动脱敏密钥，默认输出至 软件目录/debug/logs）
 │   └── git.mjs             # 可视化 Git 分支管理 / 垂直时间线 / Diff / Stage / Commit / Push / Revert / Reset
 ├── server/
 │   └── bridge.mjs          # 内嵌于主进程的 127.0.0.1 本地 HTTP 桥（零外部端口暴露，随机空闲端口）
+├── tests/i18n.test.mjs     # 三语字典对齐、HTML/JS 键名与防硬编码中文静态检查
+├── tests/workbench.test.mjs # 偏好、文章与媒体、分支合并与本地仓库发布回归
 ├── tests/preview.test.mjs  # 预览源码区间、移动与语法保护回归
 └── renderer/               # FlClash 风格桌面前端，提供柔光、冰晶和磨砂浮层
     ├── assets/logo.svg     # 原创单色镂空应用内品牌图标
     ├── i18n.js             # 简中 / 繁中 / English 多语言字典
     ├── index.html          # 窗口栏、导航、写作台与管理页面
+    ├── preferences.js     # 主进程和渲染层共享的偏好白名单
+    ├── publishing.js      # 提交说明、差异摘要和时间线轨道计算
+    ├── workbench.css      # 设置、版本页、通知与指针光效
     ├── studio.css          # 表面层级、界面材质和 1160 / 1280 px 响应式布局
     ├── preview.js          # Marked 扩展、KaTeX 渲染与源码区间移动
     └── app.js              # 工作区切换、文章编辑、列表筛选与 Git 状态展示
@@ -70,15 +77,23 @@ HoshinoStudio-Desktop/
 - 修改预览解析时执行 `node --test tests/preview.test.mjs`，覆盖重复内容、代码示例、相邻图片和引用链接。
 
 - `window:setListWidth` 仅接受主帧提交的 200–420 整数，宽度由桌面配置跨启动保存。窄窗沿用抽屉。
-- 文章打开、定位与选择应用由主进程检查当前工作区文章目录、真实路径和文件类型。另允许打开已登记的工作区目录、管理器密钥目录和对应配置文件。
+- 文章打开、定位与选择应用由主进程检查当前工作区文章目录、真实路径和文件类型。另允许打开已登记的工作区目录、管理器密钥目录及对应配置文件、调试日志目录（`debug/logs`）。
 
-- 主进程的 `workspace:pick` 只返回选择的路径。渲染端先检查未保存内容，再通过 `POST /api/workspace` 或 `POST /api/workspaces/activate` 激活工作区。窗口关闭或刷新时，主进程响应 `will-prevent-unload` 并确认是否放弃修改。
+- 主进程的 `workspace:pick` 只返回选择的路径。渲染端先检查未保存内容，再通过 `POST /api/workspace` 或 `POST /api/workspaces/activate` 激活工作区。窗口关闭时主进程拦截 `close` 并通过 `window:request-close` 通知渲染端弹出应用内玻璃确认框，用户确认后经 `window:confirm-close` 关闭窗口。
 - 写作台的保存按钮和 Ctrl+S 共用 `saveCurrent`。未切换草稿状态时使用 `keep`。写入完成后，只有编辑版本与提交请求时一致才能清除未保存标记。
 - `/api/git/status` 的 `available` 区分仓库不可用和无改动。`ahead` 只在可以读取上游跟踪分支时显示。部署结果需要平台提供，不能从提交或推送推断。
+
+- 版本页文件勾选只保存在渲染层。提交时传入当前分支与路径列表，服务端校验后以字面路径提交所选文件的磁盘内容。未选择的暂存文件保留。草稿合并仅限干净的 main 或 master 分支。
+- 日常角标走 `/api/git/status?brief=1`。版本与部署页的只读 Git 路由（状态快照、历史、分支、提交详情、Diff、部署配置）使用 `core/git.mjs` 的异步并发函数（`status --porcelain=v2` + `for-each-ref` + 非阻塞 `execFile`），写操作维持原有同步串行校验。前端以工作区级快照缓存与空闲预热实现首帧秒开，HEAD 变化或执行变更操作后失效细节缓存。历史按工作区与范围刷新，最多返回 100 条。运行 `node --test` 使用临时仓库和本地裸仓库回归。
 
 ## 5. 界面材质与持久化
 
 - `renderer/studio.css` 的常驻控件和分组卡片用渐变、底色与内阴影表现材质。正文与预览保留独立底板。实时模糊仅用于 `.glass-surface` 浮层与小样、覆盖内容的抽屉和壁纸上的顶栏、导航及侧栏。列表滚动项不单独添加模糊或光效监听。
 - `initMaterials` 绑定静态控件，`showMenu` 给动态菜单绑定 `trackGlass`。滑块拖动时仅更新小样，确认后统一更新根变量并保存。性能模式暂停实时模糊与指针光效，保留用户调节值。
 - 本地桥每次启动使用随机端口。材质通过 `window:getState` 和 `window:setMaterial` 跨启动读写，保存在 `userData/hoshino-studio-config.json`。主进程只接受应用主帧传入的 `soft`、`crystal`、`frosted`。可选的 `glass` 对象由 `parseGlassOptions` 校验，含整数 `transparency`（0–80）、`blur`（0–32）以及布尔值 `highlights`、`performance`。当前来源的 `localStorage` 用于首屏与旧偏好兼容，旧值 `liquid` 对应 `soft`。
+- `window:preferences` 将偏好白名单写入现有配置。JSON 迁移包含写作、媒体、外观、字体映射（`fontMap` 与旧版 `fonts` 索引兼容）、默认模型等选项，排除工作区列表、服务地址和密钥。导入时同步校验材质和字体选项。
+- Windows 下主窗口通过 `electron/desktop.mjs` 采用 `titleBarStyle: 'hidden'` + `titleBarOverlay`（透明底色、高度 44px、不透明宿主），保留 DWM 原生圆角、阴影、最大化动画与 Snap Layouts，左上角保留品牌图标与圆角胶囊工作区按钮，右侧通过 `env(titlebar-area-width)` 自适应避让系统三键；`html.native-titlebar` 隐藏自绘三键，玻璃材质保留在应用内。
+- 字体系统通过动态 `@font-face` + `unicode-range` 隔离中英文（默认 `Google Sans / Segoe UI` + `MiSans`，编辑器 `JetBrains Mono` + `MiSans`）。严禁调用子进程（如 `powershell.exe`）枚举字体；首次打开字体菜单通过 Chromium `window.queryLocalFonts()` 懒加载并缓存（主进程 `defaultSession` 仅对本地 `127.0.0.1` 来源静默放行 `local-fonts` 权限），不可用时降级至纯前端 Canvas 预设探测。下拉框采用「推荐字体（未搜索时隐藏未安装项）+ 其他本机字体（中文槽位 CJK 优先排序）」，支持中英文别名检索、`fontMap` 持久化及内层 `.select-scroll` 滚动。
+- `switchView` 只切换可见性，保持页面底板不动。工作区切换复用 `#ws-transition` 全窗遮罩。设置导航的末栏补白按最后一个子元素测量，调整分组时应保留末栏内容在容器末尾。
+- `askConfirm` 使用独立的原生 `#confirm-dialog`。需要阻止异步重复操作时传入 `run` 或使用 `confirmTask`。`#text-dialog` 保留给输入和普通提示。更新版本时同步检查三语 `pref.notes`。
 - 根目录执行 `npm run check` 检查桌面端语法。视觉与交互回归使用临时博客和隔离的 Electron 用户配置。
