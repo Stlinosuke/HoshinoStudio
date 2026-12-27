@@ -124,7 +124,9 @@ html.has-custom-bg .view-pane {
 
 /* 顶部融合式 Chrome 栏 */
 .topbar {
-  height: 48px;
+  position: relative;
+  z-index: 50;
+  height: 44px;
   padding: 0 10px 0 14px;
   display: flex;
   align-items: center;
@@ -136,7 +138,8 @@ html.has-custom-bg .view-pane {
   -webkit-app-region: drag;
   user-select: none;
 }
-.topbar button, .topbar input, .topbar select, .topbar a { -webkit-app-region: no-drag; }
+.topbar button, .topbar input, .topbar select, .topbar a, .topbar [role="button"] { -webkit-app-region: no-drag; }
+.topbar #workspace-pick-btn { border-radius: 999px; height: 30px; padding: 0 12px; }
 .topbar-left, .topbar-right, .editor-top-controls, .editor-action-btns { display: flex; align-items: center; gap: 8px; }
 .topbar-left { flex: 1; min-width: 0; }
 .editor-top-controls { flex: 1; min-width: 0; }
@@ -162,9 +165,14 @@ html.dark .brand-logo { filter: brightness(1.75) contrast(0.95); }
 .dirty-dot { color: #f97316; font-size: 12px; }
 .top-divider { width: 1px; height: 20px; background: var(--fl-divider); margin: 0 2px; }
 
-/* Windows 使用独立系统标题栏，应用工具栏只保留工作区与应用控件。 */
-html.native-titlebar .topbar { -webkit-app-region: no-drag; padding-right: 12px; }
-html.native-titlebar .topbar .brand { display: none; }
+/* Windows 采用 titleBarStyle: hidden + titleBarOverlay 单层一体顶栏，左上角保留品牌与工作区胶囊，右侧自适应避让系统三键 */
+html.native-titlebar .topbar {
+  -webkit-app-region: drag;
+  padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 142px)) + 8px);
+}
+html.native-titlebar.is-fullscreen .topbar {
+  padding-right: 12px;
+}
 html.native-titlebar :is(#win-min-btn, #win-max-btn, #win-close-btn) { display: none; }
 
 /* 自绘 FlClash 风格悬浮窗口按钮 */
@@ -1469,7 +1477,15 @@ html[data-material="crystal"] :is(#new-post-btn, #save-post, #dash-new-post-btn,
 html[data-material="crystal"] #editor-mode-switch::before {
   box-shadow: inset 0 1px 2px #fff9, inset 0 0 4px 1px #fff5, 0 3px 8px var(--studio-accent-soft);
 }
-#new-post-btn:hover { opacity: .87; }
+#new-post-btn.icon-btn:hover,
+#new-post-btn:hover {
+  background:
+    var(--pointer-glow), radial-gradient(ellipse 55px 28px at 26% -25%, #fff4, transparent),
+    linear-gradient(to bottom, #ffffff1c, transparent 55%, #1010200a), var(--studio-accent);
+  color: var(--studio-on-accent);
+  filter: brightness(1.06);
+  opacity: 1;
+}
 @media (max-width: 1299px) {
   .toolbar-group .tb-btn span[data-i18n] { display: none; }
 }

@@ -48,7 +48,12 @@
       <div class="topbar-right">
         <!-- 自绘 FlClash 风格悬浮窗口控制组（主题 / 置顶图钉 / 最小化 / 最大化 / 关闭） -->
         <div class="win-controls">
-          <button id="theme-btn" class="win-btn" data-tip="切换明暗" data-i18n-tip="top.themeTip"></button>
+          <button id="theme-btn" class="win-btn" data-tip="切换明暗" data-i18n-tip="top.themeTip">
+            <span class="theme-ico-stack" aria-hidden="true">
+              <svg class="ui-ico theme-ico-moon" viewBox="0 0 16 16" fill="currentColor"><path d="M6 .278a.77.77 0 0 1 .08.858 7.2 7.2 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277q.792-.001 1.533-.16a.79.79 0 0 1 .81.316.73.73 0 0 1-.031.893A8.35 8.35 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.75.75 0 0 1 6 .278M4.858 1.311A7.27 7.27 0 0 0 1.025 7.71c0 4.02 3.279 7.276 7.319 7.276a7.32 7.32 0 0 0 5.205-2.162q-.506.063-1.029.063c-4.61 0-8.343-3.714-8.343-8.29 0-1.167.242-2.278.681-3.286"/></svg>
+              <svg class="ui-ico theme-ico-sun" viewBox="0 0 16 16" fill="currentColor"><path d="M8 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6m0 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8M8 0a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 0m0 13a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 13m8-5a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2a.5.5 0 0 1 .5.5M3 8a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2A.5.5 0 0 1 3 8m10.657-5.657a.5.5 0 0 1 0 .707l-1.414 1.415a.5.5 0 1 1-.707-.708l1.414-1.414a.5.5 0 0 1 .707 0m-9.193 9.193a.5.5 0 0 1 0 .707L3.05 13.657a.5.5 0 0 1-.707-.707l1.414-1.414a.5.5 0 0 1 .707 0m9.193 2.121a.5.5 0 0 1-.707 0l-1.414-1.414a.5.5 0 0 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .707M4.464 4.465a.5.5 0 0 1-.707 0L2.343 3.05a.5.5 0 1 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .708"/></svg>
+            </span>
+          </button>
           <button id="win-pin-btn" class="win-btn" data-tip="窗口置顶" data-i18n-tip="top.pinTip"></button>
           <button id="win-min-btn" class="win-btn" data-tip="最小化" data-i18n-tip="top.minTip">
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -144,7 +149,7 @@
             </div>
             <select id="article-state" aria-label="文章状态" data-i18n-aria="aria.postStatus">
               <option value="draft" data-i18n="posts.draft">草稿</option>
-              <option value="ready" data-i18n="posts.published">可发布</option>
+              <option value="ready" data-i18n="posts.published">公开</option>
             </select>
             <button id="toggle-meta-btn" class="btn btn-soft" aria-controls="meta-panel">
               <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2"/></svg>
@@ -591,6 +596,7 @@
             </div>
           </div>
 
+          <div id="pref-nav-sentinel" aria-hidden="true"></div>
           <nav id="pref-nav"><button type="button" id="nav-work" class="btn btn-soft" data-i18n="wb.work"></button><button type="button" id="nav-write" class="btn btn-soft" data-i18n="wb.write"></button><button type="button" id="nav-look" class="btn btn-soft" data-i18n="wb.look"></button><button type="button" id="nav-ai" class="btn btn-soft" data-i18n="wb.ai"></button><button type="button" id="nav-general" class="btn btn-soft" data-i18n="wb.general"></button><button type="button" id="nav-about" class="btn btn-soft" data-i18n="wb.about"></button></nav>
           <div id="sec-work" class="settings-section-title" data-i18n="settings.secWorkspace">工作区管理</div>
           <div class="settings-group">
@@ -700,22 +706,35 @@
               </div>
             </div>
 
-            <div class="settings-row">
-              <div class="settings-row-info">
-                <strong data-i18n="settings.accent">主题强调色</strong>
-                <span class="muted" data-i18n="settings.accentDesc">决定按钮、指示条与全局表面色调倾向</span>
+            <div class="settings-row accent-row">
+              <div class="accent-row-head">
+                <div class="settings-row-info">
+                  <strong class="heading-with-ico">
+                    <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/></svg>
+                    <span data-i18n="settings.accent">主题强调色</span>
+                  </strong>
+                  <span class="muted" data-i18n="settings.accentDesc">决定按钮、指示条与全局表面色调倾向</span>
+                </div>
+                <button type="button" id="color-reset" class="icon-btn accent-reset-btn" data-i18n-tip="wb.reset" data-i18n-aria="wb.reset">
+                  <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                </button>
               </div>
-              <div class="accent-swatches" id="accent-swatches">
-                <button type="button" class="swatch-btn" data-accent="#3b82f6" style="--sw:#3b82f6;" data-i18n-title="swatch.blue"></button>
-                <button type="button" class="swatch-btn" data-accent="#0f766e" style="--sw:#0f766e;" data-i18n-title="swatch.teal"></button>
-                <button type="button" class="swatch-btn" data-accent="#6366f1" style="--sw:#6366f1;" data-i18n-title="swatch.indigo"></button>
-                <button type="button" class="swatch-btn" data-accent="#d97706" style="--sw:#d97706;" data-i18n-title="swatch.amber"></button>
-                <button type="button" class="swatch-btn" data-accent="#e11d48" style="--sw:#e11d48;" data-i18n-title="swatch.rose"></button>
-                <button type="button" class="swatch-btn" data-accent="#475569" style="--sw:#475569;" data-i18n-title="swatch.slate"></button>
+              <div class="accent-palette" id="accent-palette">
+                <div class="accent-swatches" id="accent-swatches">
+                  <button type="button" class="swatch-btn" data-accent="#3b82f6" style="--sw:#3b82f6;" data-i18n-title="swatch.blue"></button>
+                  <button type="button" class="swatch-btn" data-accent="#0f766e" style="--sw:#0f766e;" data-i18n-title="swatch.teal"></button>
+                  <button type="button" class="swatch-btn" data-accent="#6366f1" style="--sw:#6366f1;" data-i18n-title="swatch.indigo"></button>
+                  <button type="button" class="swatch-btn" data-accent="#d97706" style="--sw:#d97706;" data-i18n-title="swatch.amber"></button>
+                  <button type="button" class="swatch-btn" data-accent="#e11d48" style="--sw:#e11d48;" data-i18n-title="swatch.rose"></button>
+                  <button type="button" class="swatch-btn" data-accent="#475569" style="--sw:#475569;" data-i18n-title="swatch.slate"></button>
+                </div>
+                <div class="accent-swatches" id="recent-colors"></div>
+                <button type="button" id="color-add-btn" class="swatch-add-btn" data-i18n-tip="wb.custom" data-i18n-aria="wb.custom">
+                  <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <input type="color" id="color-picker" class="sr-only-color" aria-label="RGB">
               </div>
             </div>
-
-            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.custom"></strong><span class="muted" data-i18n="pref.custom"></span></div><div class="custom-colors"><div id="recent-colors"></div><input type="color" id="color-picker" aria-label="RGB"><input id="color-hex" maxlength="7" aria-label="HEX" spellcheck="false"><button type="button" id="color-reset" class="btn btn-soft" data-i18n="wb.reset"></button></div></div>
             <div class="settings-row material-row">
               <div class="settings-row-info">
                 <strong id="material-label" data-i18n="settings.material">界面材质</strong>
@@ -796,7 +815,7 @@
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.globalFont">全局字体</strong>
-                <span class="muted" data-i18n="settings.globalFontDesc">默认应用于全站界面与正文，可在下方高级设置中分别微调</span>
+                <span class="muted" data-i18n="settings.globalFontDesc">应用于全站界面与正文，可在下方高级设置中微调</span>
               </div>
               <div class="font-pair">
                 <select id="font-global-en" class="branch-select" data-i18n-title="aria.globalEnFont">
@@ -814,9 +833,11 @@
                   <option value="" data-i18n="font.defaultCjk">默认 (MiSans)</option>
                   <option value="'MiSans'">MiSans</option>
                   <option value="'PingFang SC', 'Hiragino Sans GB'">PingFang SC</option>
+                  <option value="'HarmonyOS Sans SC'">HarmonyOS Sans SC</option>
                   <option value="'Noto Sans SC'">Noto Sans SC</option>
                   <option value="'LXGW WenKai', 'LXGW WenKai Screen'">LXGW WenKai</option>
                   <option value="'Microsoft YaHei UI'">Microsoft YaHei UI</option>
+                  <option value="'Microsoft YaHei'">Microsoft YaHei</option>
                   <option value="'KaiTi', 'STKaiti'">KaiTi</option>
                   <option value="'SimSun', 'Songti SC'">SimSun</option>
                   <option value="'FangSong', 'STFangsong'">FangSong</option>
@@ -1016,7 +1037,7 @@
 
           <!-- 分组 6：关于 -->
           <div id="sec-about" class="settings-section-title" data-i18n="wb.about">关于</div>
-          <div class="settings-group">
+          <div id="settings-about-card" class="settings-group">
             <div class="settings-row about-brand"><img src="/studio/assets/logo.svg" alt="" width="46">
               <div class="settings-row-info">
                 <strong>HoshinoStudio Desktop</strong><span class="muted" id="about-context"></span>
@@ -1027,6 +1048,50 @@
               <button type="button" id="about-log" class="btn btn-soft" data-i18n="pref.log"></button>
               <button type="button" id="about-credits" class="btn btn-soft" data-i18n="pref.credits"></button>
               <button type="button" id="copy-env" class="btn btn-soft" data-i18n="wb.copy"></button><a class="btn btn-soft" target="_blank" rel="noopener" href="https://github.com/Stlinosuke/HoshinoStudio/issues" data-i18n="wb.feedback"></a>              <a href="https://github.com/Stlinosuke/HoshinoStudio" target="_blank" rel="noopener noreferrer" class="btn btn-soft">GitHub ↗</a>
+            </div>
+          </div>
+          <div id="settings-spacer-deco" class="hs-spacer-deco" aria-hidden="true">
+            <svg class="hs-dust" style="top:12%;left:10%;width:16px;height:16px;--dur:5.2s;--delay:-0.6s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L13.8 10.2L22 12L13.8 13.8L12 22L10.2 13.8L2 12L10.2 10.2L12 2Z"/></svg>
+            <svg class="hs-dust" style="top:10%;right:12%;width:16px;height:16px;--dur:6.4s;--delay:-1.8s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L13.6 10.4L22 12L13.6 13.6L12 22L10.4 13.6L2 12L10.4 10.4L12 2Z"/></svg>
+            <svg class="hs-dust" style="top:56%;left:8%;width:14px;height:14px;--dur:6.1s;--delay:-4.1s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L13.8 10.2L22 12L13.8 13.8L12 22L10.2 13.8L2 12L10.2 10.2L12 2Z"/></svg>
+            <svg class="hs-dust" style="top:58%;right:9%;width:14px;height:14px;--dur:5.5s;--delay:-2.9s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L13.8 10.2L22 12L13.8 13.8L12 22L10.2 13.8L2 12L10.2 10.2L12 2Z"/></svg>
+            <svg class="hs-dust" style="top:26%;left:28%;width:12px;height:12px;--dur:4.7s;--delay:-3.2s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L13.8 10.2L22 12L13.8 13.8L12 22L10.2 13.8L2 12L10.2 10.2L12 2Z"/></svg>
+            <svg class="hs-dust" style="top:24%;right:27%;width:12px;height:12px;--dur:5.9s;--delay:-1.1s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L13.8 10.2L22 12L13.8 13.8L12 22L10.2 13.8L2 12L10.2 10.2L12 2Z"/></svg>
+            <svg class="hs-dust" style="top:78%;left:22%;width:10px;height:10px;--dur:6.8s;--delay:-2.4s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L13.8 10.2L22 12L13.8 13.8L12 22L10.2 13.8L2 12L10.2 10.2L12 2Z"/></svg>
+            <svg class="hs-dust" style="top:76%;right:21%;width:10px;height:10px;--dur:5.1s;--delay:-0.4s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L13.8 10.2L22 12L13.8 13.8L12 22L10.2 13.8L2 12L10.2 10.2L12 2Z"/></svg>
+            <svg class="hs-dust" style="top:18%;left:42%;width:10px;height:10px;--dur:4.9s;--delay:-1.5s" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2v12M2 8h12"/></svg>
+            <svg class="hs-dust" style="top:16%;right:38%;width:10px;height:10px;--dur:5.8s;--delay:-3.6s" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2v12M2 8h12"/></svg>
+            <svg class="hs-dust" style="top:42%;left:19%;width:8px;height:8px;--dur:4.4s;--delay:-2.1s" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2v12M2 8h12"/></svg>
+            <svg class="hs-dust" style="top:44%;right:18%;width:8px;height:8px;--dur:6.2s;--delay:-0.9s" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2v12M2 8h12"/></svg>
+            <svg class="hs-dust" style="top:70%;left:32%;width:8px;height:8px;--dur:5.3s;--delay:-4.4s" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2v12M2 8h12"/></svg>
+            <svg class="hs-dust" style="top:68%;right:31%;width:8px;height:8px;--dur:4.6s;--delay:-2.7s" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2v12M2 8h12"/></svg>
+            <span class="hs-dust hs-dot" style="top:29%;left:14%;width:6px;height:6px;--dur:4.3s;--delay:-2.4s"></span>
+            <span class="hs-dust hs-dot" style="top:32%;right:15%;width:6px;height:6px;--dur:5.6s;--delay:-3.5s"></span>
+            <span class="hs-dust hs-dot" style="top:66%;left:16%;width:6px;height:6px;--dur:5.0s;--delay:-1.2s"></span>
+            <span class="hs-dust hs-dot" style="top:72%;right:14%;width:6px;height:6px;--dur:6.7s;--delay:-0.9s"></span>
+            <span class="hs-dust hs-dot" style="top:10%;left:26%;width:4px;height:4px;--dur:3.9s;--delay:-1.7s"></span>
+            <span class="hs-dust hs-dot" style="top:12%;right:26%;width:4px;height:4px;--dur:7.1s;--delay:-4.2s"></span>
+            <span class="hs-dust hs-dot" style="top:48%;left:27%;width:6px;height:6px;--dur:5.4s;--delay:-2.8s"></span>
+            <span class="hs-dust hs-dot" style="top:48%;right:26%;width:6px;height:6px;--dur:4.8s;--delay:-0.5s"></span>
+            <div class="hs-center-wrap">
+              <svg width="168" height="168" viewBox="0 0 160 160" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <defs>
+                  <clipPath id="hsSteamClip">
+                    <rect x="0" y="0" width="160" height="62" />
+                  </clipPath>
+                </defs>
+                <g clip-path="url(#hsSteamClip)">
+                  <path class="hs-steam hs-steam-1" d="M62 58 C59 50, 65 44, 62 36" stroke-width="1.45" />
+                  <path class="hs-steam hs-steam-2" d="M77 56 C74 46, 80 39, 77 30" stroke-width="1.45" />
+                  <path class="hs-steam hs-steam-3" d="M92 58 C89 50, 95 44, 92 36" stroke-width="1.45" />
+                </g>
+                <path d="M46 68 H108 V98 C108 115 95 127 77 127 C59 127 46 115 46 98 V68 Z" stroke-width="1.5" />
+                <path d="M52 75 H102" stroke-width="0.95" stroke-dasharray="2.5 4" opacity="0.68" />
+                <path d="M108 76 H116 C124 76 129 82 129 90 C129 98 124 104 116 104 H106" stroke-width="1.5" />
+                <path d="M36 133 H118" stroke-width="1.25" opacity="0.85" />
+                <path d="M52 139 H102" stroke-width="0.95" opacity="0.55" />
+              </svg>
+              <p class="hs-whisper">HOSHINOSTUDIO · CRAFTED FOR QUIET WRITING</p>
             </div>
           </div>
         </div>

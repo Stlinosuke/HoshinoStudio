@@ -19,7 +19,6 @@ contextBridge.exposeInMainWorld('hoshinoDesktop', {
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('window:setAlwaysOnTop', Boolean(flag)),
   setTitleBarTheme: (isDark) => ipcRenderer.send('window:setTitleBarTheme', Boolean(isDark)),
   savePreferences: input => ipcRenderer.invoke('window:preferences', input),
-  listSystemFonts: () => ipcRenderer.invoke('fonts:list'),
   getWindowState: () => ipcRenderer.invoke('window:getState'),
   setListWidth: width => ipcRenderer.invoke('window:setListWidth', width),
   setMaterial: (value, options) => ipcRenderer.invoke('window:setMaterial', value, options),

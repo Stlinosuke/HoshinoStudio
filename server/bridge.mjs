@@ -19,17 +19,17 @@ import {
 import { listImages, listImagesWithUsage, importImageBuffer, deleteImage } from '../core/images.mjs';
 import { listFriends, addFriend, removeFriend } from '../core/friends.mjs';
 import {
-  getDetailedGitStatus, gitIdentity, mergeDraft, mergeCandidates,
-  getFileDiff,
+  getDetailedGitStatus, getGitStatusSnapshotAsync, gitIdentity, mergeDraft, mergeCandidates,
+  getFileDiff, getFileDiffAsync,
   stageFile,
   unstageFile,
   stageAll,
   discardFile,
-  getCommitHistory,
-  getCommitDetails,
+  getCommitHistory, getCommitHistoryAsync,
+  getCommitDetails, getCommitDetailsAsync,
   getLatestCommitInfo,
   getCommitDiffContext,
-  listBranches,
+  listBranches, listBranchesAsync,
   checkoutBranch,
   createBranch,
   deleteBranch,
@@ -42,7 +42,7 @@ import {
   pushChanges,
   addOrUpdateRemote,
   removeRemote,
-  getDeployConfig,
+  getDeployConfig, getDeployConfigAsync,
   toggleGithubWorkflow,
   toggleVercelConfig,
 } from '../core/git.mjs';
@@ -445,26 +445,19 @@ export function startBridgeServer({
         return removed ? sendJson(res, 200, { removed, friends: listFriends(ws) }) : sendJson(res, 404, { error: '不存在' });
       }
 
-      // 6. Git 与部署 API
+      // 6. Git 与部署 API（只读路径全部异步并发，不阻塞主进程）
       if (method === 'GET' && pathname === '/api/git/status') {
-        const status = getDetailedGitStatus(ws, urlObj.searchParams.has('brief'));
-        if (!status.available || urlObj.searchParams.has('brief')) return sendJson(res, 200, status);
-        return sendJson(res, 200, {
-          ...status,
-          branches: listBranches(ws),
-          drafts: ['main','master'].includes(status.branch) ? mergeCandidates(ws) : [],
-          history: getCommitHistory(ws, 100),
-          latest: getLatestCommitInfo(ws),
-        });
+        const snapshot = await getGitStatusSnapshotAsync(ws, urlObj.searchParams.has('brief'));
+        return sendJson(res, 200, snapshot);
       }
       if (method === 'GET' && pathname === '/api/git/identity') return sendJson(res, 200, gitIdentity(ws));
       if (method === 'POST' && pathname === '/api/git/merge') return sendJson(res, 200, mergeDraft(ws, await readJsonBody(req)));
       if (method === 'GET' && pathname === '/api/git/history') {
         const ref = urlObj.searchParams.get('ref') || '';
         const limit = Math.min(100, Math.max(1, Number(urlObj.searchParams.get('limit') || 25) || 25));
-        return sendJson(res, 200, { ref, history: getCommitHistory(ws, limit, ref, urlObj.searchParams.has("all")) });
+        return sendJson(res, 200, { ref, history: await getCommitHistoryAsync(ws, limit, ref, urlObj.searchParams.has("all")) });
       }
-      if (method === 'GET' && pathname === '/api/git/branches') return sendJson(res, 200, listBranches(ws));
+      if (method === 'GET' && pathname === '/api/git/branches') return sendJson(res, 200, await listBranchesAsync(ws));
       if (method === 'POST' && pathname === '/api/git/branches/checkout') {
         return sendJson(res, 200, { branches: checkoutBranch(ws, (await readJsonBody(req)).branch) });
       }
@@ -483,7 +476,7 @@ export function startBridgeServer({
         return sendJson(res, 200, pullBranch(ws, (await readJsonBody(req)).remote));
       }
       if (method === 'GET' && pathname.startsWith('/api/git/commit/')) {
-        return sendJson(res, 200, getCommitDetails(ws, pathname.slice('/api/git/commit/'.length)));
+        return sendJson(res, 200, await getCommitDetailsAsync(ws, pathname.slice('/api/git/commit/'.length)));
       }
       if (method === 'POST' && pathname === '/api/git/revert') {
         return sendJson(res, 200, revertCommit(ws, (await readJsonBody(req)).hash));
@@ -493,7 +486,7 @@ export function startBridgeServer({
         return sendJson(res, 200, resetToCommit(ws, b.hash, b.mode));
       }
       if (method === 'GET' && pathname === '/api/git/diff') {
-        return sendJson(res, 200, { diff: getFileDiff(ws, urlObj.searchParams.get('path') || '', urlObj.searchParams.get('staged') === '1', urlObj.searchParams.has('combined')) });
+        return sendJson(res, 200, { diff: await getFileDiffAsync(ws, urlObj.searchParams.get('path') || '', urlObj.searchParams.get('staged') === '1', urlObj.searchParams.has('combined')) });
       }
       if (method === 'POST' && pathname === '/api/git/stage') { stageFile(ws, (await readJsonBody(req)).path); return sendJson(res, 200, getDetailedGitStatus(ws)); }
       if (method === 'POST' && pathname === '/api/git/unstage') { unstageFile(ws, (await readJsonBody(req)).path); return sendJson(res, 200, getDetailedGitStatus(ws)); }
@@ -502,7 +495,7 @@ export function startBridgeServer({
       if (method === 'POST' && pathname === '/api/git/build') return sendJson(res, 200, runBuildCheck(ws));
       if (method === 'POST' && pathname === '/api/git/commit') return sendJson(res, 200, commitChanges(ws, await readJsonBody(req)));
       if (method === 'POST' && pathname === '/api/git/push') return sendJson(res, 200, pushChanges(ws, await readJsonBody(req)));
-      if (method === 'GET' && pathname === '/api/deploy/config') return sendJson(res, 200, getDeployConfig(ws));
+      if (method === 'GET' && pathname === '/api/deploy/config') return sendJson(res, 200, await getDeployConfigAsync(ws));
       if (method === 'POST' && pathname === '/api/deploy/remotes') {
         const b = await readJsonBody(req);
         return sendJson(res, 200, { remotes: addOrUpdateRemote(ws, b.name, b.url), config: getDeployConfig(ws) });

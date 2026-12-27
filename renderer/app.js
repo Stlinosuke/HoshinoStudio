@@ -416,8 +416,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (view === 'posts') { renderPostsDashboard(); $('view-posts').scrollTop = state.postScroll || 0; }
     if (view === 'media') loadImages();
     if (view === 'friends') loadFriends();
-    if (view === 'publish') loadPublishCenter();
-    else closeDeploy();
+    if (view === 'publish') {
+      // 命中同工作区快照时首帧秒显，下一帧再静默拉取最新状态，避免切页动画卡顿
+      if (publishSnapshot.workspace === state.workspaceDir && publishSnapshot.gitData) {
+        applyPublishSnapshot(publishSnapshot.workspace, publishSnapshot.gitData, publishSnapshot.deployData);
+      }
+      requestAnimationFrame(() => loadPublishCenter());
+    } else closeDeploy();
     if (view === 'settings') renderSettingsView();
   }
 
@@ -2361,12 +2366,11 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     };
   }
 
-  async function loadPublishCenter() {
-    const request = ++centerRequest;
-    const workspace = state.workspaceDir;
-    const [gitData, deployData] = await Promise.all([refreshGitBadge(true), api('/api/deploy/config').catch(() => null)]);
-    if (workspace !== state.workspaceDir || request !== centerRequest) return;
-    historyCache.clear();
+  let publishSnapshot = { workspace: '', gitData: null, deployData: null, headHash: '' };
+  let publishWarmTimer = 0;
+
+  async function applyPublishSnapshot(workspace, gitData, deployData) {
+    if (workspace !== state.workspaceDir) return;
     state.deployConfig = deployData;
     const available = !!gitData?.available;
     $('view-publish').classList.toggle('no-git', !available);
@@ -2495,6 +2499,35 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       await showHistory(remoteRef);
     }
     syncAllCustomSelects();
+  }
+
+  async function loadPublishCenter() {
+    const request = ++centerRequest;
+    const workspace = state.workspaceDir;
+    const [gitData, deployData] = await Promise.all([refreshGitBadge(true), api('/api/deploy/config').catch(() => null)]);
+    if (workspace !== state.workspaceDir || request !== centerRequest) return;
+    const headHash = gitData?.history?.[0]?.fullHash || '';
+    if (publishSnapshot.workspace !== workspace || publishSnapshot.headHash !== headHash) {
+      commitDetailCache.clear();
+    }
+    historyCache.clear();
+    publishSnapshot = { workspace, gitData, deployData, headHash };
+    await applyPublishSnapshot(workspace, gitData, deployData);
+  }
+
+  function schedulePublishWarmup(workspace) {
+    clearTimeout(publishWarmTimer);
+    if (!workspace) return;
+    publishWarmTimer = setTimeout(async () => {
+      if (workspace !== state.workspaceDir || state.activeView === 'publish') return;
+      if (publishSnapshot.workspace === workspace && publishSnapshot.gitData) return;
+      try {
+        const [gitData, deployData] = await Promise.all([refreshGitBadge(true), api('/api/deploy/config').catch(() => null)]);
+        if (workspace !== state.workspaceDir) return;
+        const headHash = gitData?.history?.[0]?.fullHash || '';
+        publishSnapshot = { workspace, gitData, deployData, headHash };
+      } catch {}
+    }, 600);
   }
 
   // ---------- AI 写作对话（独立 Gemini Chat 视图 + 设置同步） ----------
@@ -2920,9 +2953,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     moon: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>',
     desktop: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></svg>',
     mobile: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>',
-    // 未固定：斜放空心图钉；已固定：竖直实心高亮图钉
-    pinOff: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4.5l5 5-2 2-1.5-.5-4 4 .5 2-1.5 1.5-3.5-3.5-4.5 4.5 4.5-4.5-3.5-3.5L5.5 10l2 .5 4-4-.5-1.5 2-2z"/></svg>',
-    pinOn: '<svg class="ui-ico" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 5 3 3v2h-4.2v6h-1.6v-6H7v-2l3-3-1-5z"/></svg>',
+    // 未固定：斜放线框图钉（bi-pin-angle）；已固定：竖直居中实心图钉（bi-pin-fill）
+    pinOff: '<svg class="ui-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a6 6 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707s.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a6 6 0 0 1 1.013.16l3.134-3.133a3 3 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146m.122 2.112v-.002zm0-.002v.002a.5.5 0 0 1-.122.51L6.293 6.878a.5.5 0 0 1-.511.12H5.78l-.014-.004a5 5 0 0 0-.288-.076 5 5 0 0 0-.765-.116c-.422-.028-.836.008-1.175.15l5.51 5.509c.141-.34.177-.753.149-1.175a5 5 0 0 0-.192-1.054l-.004-.013v-.001a.5.5 0 0 1 .12-.512l3.536-3.535a.5.5 0 0 1 .532-.115l.096.022c.087.017.208.034.344.034q.172.002.343-.04L9.927 2.028q-.042.172-.04.343a1.8 1.8 0 0 0 .062.46z"/></svg>',
+    pinOn: '<svg class="ui-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M4.146.146A.5.5 0 0 1 4.5 0h7a.5.5 0 0 1 .5.5c0 .68-.342 1.174-.646 1.479-.126.125-.25.224-.354.298v4.431l.078.048c.203.127.476.314.751.555C12.36 7.775 13 8.527 13 9.5a.5.5 0 0 1-.5.5h-4v4.5c0 .276-.224 1.5-.5 1.5s-.5-1.224-.5-1.5V10h-4a.5.5 0 0 1-.5-.5c0-.973.64-1.725 1.17-2.189A6 6 0 0 1 5 6.708V2.277a3 3 0 0 1-.354-.298C4.342 1.674 4 1.179 4 .5a.5.5 0 0 1 .146-.354"/></svg>',
   };
 
   function hexToRgba(hex, alpha) {
@@ -3018,7 +3051,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       root.setProperty('--fl-inset', `hsla(${hue}, ${surfSat}%, 26%, ${alphaInset})`);
     }
 
-    document.querySelectorAll('#accent-swatches .swatch-btn').forEach((b) => {
+    document.querySelectorAll('#accent-palette .swatch-btn[data-accent]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.accent.toLowerCase() === seedHex.toLowerCase());
     });
     document.querySelectorAll('[data-color-style]').forEach((b) => {
@@ -3027,10 +3060,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if ($('setting-pure-black')) $('setting-pure-black').checked = localStorage.getItem('hoshino-studio-pure-black') === '1';
   }
 
+  const PRESET_ACCENTS = new Set(['#3b82f6', '#0f766e', '#6366f1', '#d97706', '#e11d48', '#475569']);
+  const MAX_CUSTOM_COLORS = 4;
+
   function applyAccentColor(hex) {
     if (!hex) return;
     localStorage.setItem('hoshino-studio-accent', hex);
-    $('color-picker').value = $('color-hex').value = hex;
+    if ($('color-picker')) $('color-picker').value = hex;
     persistPreferences();
     applyFlClashColorScheme();
   }
@@ -3162,33 +3198,123 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   const DEFAULT_EDITOR_EN = "'JetBrains Mono'";
   const DEFAULT_EDITOR_ZH = "'MiSans'";
 
+  const FONT_ALIASES = {
+    'pingfang sc': ['苹方', '蘋方'],
+    'harmonyos sans sc': ['鸿蒙黑体', '鴻蒙黑體'],
+    'noto sans sc': ['思源黑体', '思源黑體'],
+    'source han sans sc': ['思源黑体', '思源黑體'],
+    'source han serif sc': ['思源宋体', '思源宋體'],
+    'lxgw wenkai': ['霞鹜文楷', '霞鶩文楷'],
+    'lxgw wenkai screen': ['霞鹜文楷屏幕版', '霞鶩文楷螢幕版'],
+    'lxgw wenkai mono': ['霞鹜文楷等宽', '霞鶩文楷等寬'],
+    'microsoft yahei ui': ['微软雅黑', '微軟雅黑'],
+    'microsoft yahei': ['微软雅黑', '微軟雅黑'],
+    'kaiti': ['楷体', '楷體'],
+    'stkaiti': ['华文楷体', '華文楷體'],
+    'simsun': ['宋体', '宋體'],
+    'nsimsun': ['新宋体', '新宋體'],
+    'stsong': ['华文宋体', '華文宋體'],
+    'fangsong': ['仿宋'],
+    'stfangsong': ['华文仿宋', '華文仿宋'],
+    'simhei': ['黑体', '黑體'],
+    'dengxian': ['等线', '等線'],
+    'sarasa mono sc': ['更纱黑体', '更紗黑體'],
+  };
+  const CJK_FONT_RE = /[\u3400-\u9fff]|\b(?:sc|tc|cn|hk|jp|kr|cjk|hei|song|kai|fang|yuan|ming|gothic|meiryo|yu|noto|source han|harmony|misans|lxgw|pingfang|yahei|simsun|kaiti|fangsong|simhei|dengxian|sarasa|wenkai)\b/i;
+
   let systemFonts;
   let fontRequest;
   const fontAliases = new Map();
   const fontKey = name => name.trim().toLowerCase();
 
-  // 只在首次打开字体菜单时枚举。保存稳定的家族名，搜索同时匹配本地名称。
+  function buildFontEntry(family, extraNames = []) {
+    const aliases = FONT_ALIASES[fontKey(family)] || [];
+    const names = [...new Set([family, ...extraNames, ...aliases].filter(Boolean))];
+    return { family, names, search: fontKey(names.join(' ')) };
+  }
+
+  function detectPresetFontsByCanvas() {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return [];
+    const presets = new Set();
+    document.querySelectorAll('select[id^="font-"] option').forEach((opt) => {
+      for (const fam of parseFontFamilies(opt.value)) presets.add(fam);
+    });
+    const probeText = {
+      cjk: 'HoshinoStudio 博客排版测试 0123456789',
+      latin: 'mmmmmmmmmmlli HoshinoStudio 0123456789',
+    };
+    const baselines = ['monospace', 'sans-serif', 'serif'];
+    const found = [];
+    for (const fam of presets) {
+      const text = CJK_FONT_RE.test(fam) ? probeText.cjk : probeText.latin;
+      const quoted = `"${fam.replace(/"/g, '\\"')}"`;
+      let detected = false;
+      for (const base of baselines) {
+        ctx.font = `72px ${base}`;
+        const baseWidth = ctx.measureText(text).width;
+        ctx.font = `72px ${quoted}, ${base}`;
+        if (Math.abs(ctx.measureText(text).width - baseWidth) > 0.1) {
+          detected = true;
+          break;
+        }
+      }
+      if (detected) found.push({ family: fam, extraNames: [] });
+    }
+    return found;
+  }
+
+  // 只在首次打开字体菜单时通过 Chromium Local Font Access API 懒加载枚举（零子进程），不可用时降级为 Canvas 探测。
   async function getFontCatalog() {
     if (systemFonts) return systemFonts;
     if (fontRequest) return fontRequest;
     fontRequest = (async () => {
-      let rows = await window.hoshinoDesktop?.listSystemFonts?.().catch(() => []);
-      if (!rows?.length && window.queryLocalFonts) {
-        try { rows = await window.queryLocalFonts(); } catch { /* Keep preset choices. */ }
+      const rawMap = new Map();
+      let loadedFromApi = false;
+      if (typeof window !== 'undefined' && typeof window.queryLocalFonts === 'function') {
+        try {
+          const rows = await window.queryLocalFonts();
+          if (Array.isArray(rows) && rows.length) {
+            loadedFromApi = true;
+            for (const row of rows) {
+              const family = String(row?.family || '').trim();
+              if (!family) continue;
+              const extras = rawMap.get(family) || [];
+              const fullName = String(row?.fullName || '').trim();
+              if (fullName && fontKey(fullName) !== fontKey(family) && !extras.includes(fullName)) {
+                extras.push(fullName);
+              }
+              rawMap.set(family, extras);
+            }
+          }
+        } catch {
+          // 降级到纯前端 Canvas 预设探测
+        }
+      }
+      if (!loadedFromApi) {
+        for (const item of detectPresetFontsByCanvas()) {
+          if (!rawMap.has(item.family)) rawMap.set(item.family, item.extraNames);
+        }
       }
       const families = new Map();
-      for (const { family, local, zh, tw } of rows || []) {
-        if (!family || families.has(family)) continue;
-        const names = [...new Set([family, local, zh, tw].filter(Boolean))];
-        const entry = { family, names, search:fontKey(names.join(' ')) };
+      for (const [family, extras] of rawMap.entries()) {
+        if (families.has(family)) continue;
+        const entry = buildFontEntry(family, extras);
         families.set(family, entry);
-        for (const name of names) fontAliases.set(fontKey(name), entry);
+        for (const name of entry.names) {
+          const key = fontKey(name);
+          if (!fontAliases.has(key)) fontAliases.set(key, entry);
+        }
       }
-      systemFonts = [...families.values()].sort((a,b) => a.family.localeCompare(b.family));
+      systemFonts = [...families.values()].sort((a, b) => a.family.localeCompare(b.family));
       // Do not mistake the generated Studio* aliases for installed families.
       for (const face of document.fonts) {
         const name = face.family.replace(/^['"]+|['"]+$/g, '');
-        if (fontKey(name) === 'misans' && !fontAliases.has(fontKey(name))) fontAliases.set(fontKey(name), { family:name, names:[name], search:fontKey(name) });
+        if (fontKey(name) === 'misans' && !fontAliases.has(fontKey(name))) {
+          const entry = buildFontEntry(name);
+          fontAliases.set(fontKey(name), entry);
+        }
       }
       updateFontLivePreview(resolvedFonts);
       return systemFonts;
@@ -3377,30 +3503,46 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     const catalog = await getFontCatalog();
     if (!menu.isConnected) return;
+    const isCjkSlot = /-zh$/.test(select.id);
     const recommendations = [];
     const choices = new Set();
     for (const opt of select.options) {
-      const [name] = parseFontFamilies(opt.value);
-      const entry = name && fontAliases.get(fontKey(name));
+      const fams = parseFontFamilies(opt.value);
+      const [primary] = fams;
+      const entry = primary ? fontAliases.get(fontKey(primary)) : undefined;
       if (opt.dataset.systemFont && entry) continue;
-      recommendations.push({ label:opt.textContent, value:opt.value, entry });
+      const aliasNames = [...new Set(fams.flatMap(f => FONT_ALIASES[fontKey(f)] || []))];
+      const searchEntry = entry || (fams.length ? { family: primary, names: [...new Set([primary, ...aliasNames])], search: fontKey([primary, ...aliasNames].join(' ')) } : undefined);
+      const available = !primary || isStackAvailable(opt.value);
+      recommendations.push({ label: opt.textContent, value: opt.value, entry: searchEntry, available, isDefault: !opt.value });
       if (entry) choices.add(entry.family);
     }
-    const installed = catalog.filter(f => !choices.has(f.family)).map(entry =>
-      ({ label:entry.family, value:`'${entry.family}'`, entry }));
+    const installed = catalog
+      .filter(f => !choices.has(f.family))
+      .map(entry => ({ label: entry.family, value: `'${entry.family}'`, entry, available: true, isDefault: false }));
+    if (isCjkSlot) {
+      installed.sort((a, b) => {
+        const aCjk = CJK_FONT_RE.test(a.entry.search) ? 0 : 1;
+        const bCjk = CJK_FONT_RE.test(b.entry.search) ? 0 : 1;
+        return aCjk - bCjk || a.label.localeCompare(b.label);
+      });
+    }
     const current = select.value;
     const selectedFamily = fontAliases.get(fontKey(parseFontFamilies(current)[0] || ''));
     function render() {
       const query = fontKey(search.value);
       const fragment = document.createDocumentFragment();
-      const group = (text, items) => {
-        const matches = items.filter(i => !query || i.entry?.search.includes(query) || fontKey(i.label).includes(query));
+      const group = (text, items, hideUnavailableWhenIdle = false) => {
+        const matches = items.filter(i => {
+          if (hideUnavailableWhenIdle && !query && !i.isDefault && !i.available) return false;
+          return !query || i.entry?.search.includes(query) || fontKey(i.label).includes(query);
+        });
         if (!matches.length) return;
         const title = document.createElement('div');
         title.className = 'cselect-group-label';
         title.textContent = text;
         fragment.append(title);
-        for (const { label, value, entry } of matches) {
+        for (const { label, value, entry, available } of matches) {
           const button = document.createElement('button');
           const selected = current === value || (entry && entry === selectedFamily);
           button.type = 'button';
@@ -3411,14 +3553,15 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           button.classList.toggle('is-selected', !!selected);
           const caption = document.createElement('span');
           caption.textContent = label;
-          const alias = entry?.names.find(name => fontKey(name) !== fontKey(label));
+          if (available && value) caption.style.fontFamily = value;
+          const alias = entry?.names.find(name => fontKey(name) !== fontKey(label) && !fontKey(label).includes(fontKey(name)));
           if (alias) {
             const subtitle = document.createElement('small');
             subtitle.textContent = alias;
             caption.append(subtitle);
           }
           button.append(caption);
-          if (!isStackAvailable(value)) {
+          if (!available) {
             button.disabled = true;
             button.classList.add('is-unavailable');
             const badge = document.createElement('span');
@@ -3429,8 +3572,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           fragment.append(button);
         }
       };
-      group(t('font.recommended'), recommendations);
-      group(t('font.installed'), installed);
+      group(t('font.recommended'), recommendations, true);
+      group(t('font.installed'), installed, false);
       if (!fragment.childElementCount || !catalog.length) {
         const hint = document.createElement('div');
         hint.className = 'cselect-group-label';
@@ -3966,22 +4109,115 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     }).catch(() => {});
   }
 
-  function syncThemeIcons() {
+  function triggerThemeRipple() {
+    const btn = $('theme-btn');
+    if (!btn) return;
+    btn.classList.remove('is-rippling');
+    requestAnimationFrame(() => {
+      btn.classList.add('is-rippling');
+      btn.addEventListener('animationend', () => btn.classList.remove('is-rippling'), { once: true });
+    });
+  }
+
+  function syncThemeIcons(deferTitleBar = false) {
     const isDark = document.documentElement.classList.contains('dark');
-    if ($('theme-btn')) $('theme-btn').innerHTML = isDark ? ICON_SVG.sun : ICON_SVG.moon;
     document.querySelectorAll('[data-set-theme]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.setTheme === (isDark ? 'dark' : 'light'));
     });
-    window.hoshinoDesktop?.setTitleBarTheme?.(isDark);
+    if (!deferTitleBar) window.hoshinoDesktop?.setTitleBarTheme?.(isDark);
     applyFlClashColorScheme();
   }
 
+  function toggleThemeWithDarkTide(nextIsDark, extraBeforeApply) {
+    const root = document.documentElement;
+    const toDark = Boolean(nextIsDark);
+    const currentIsDark = root.classList.contains('dark');
+    if (currentIsDark === toDark) {
+      if (extraBeforeApply) {
+        extraBeforeApply();
+        syncThemeIcons();
+      }
+      return;
+    }
+
+    const applyTheme = (deferTitleBar) => {
+      extraBeforeApply?.();
+      root.classList.toggle('dark', toDark);
+      localStorage.setItem('hoshino-studio-theme', toDark ? 'dark' : 'light');
+      syncThemeIcons(deferTitleBar);
+    };
+
+    triggerThemeRipple();
+    const performanceMode = readGlassOptions().performance;
+    if (performanceMode || reduceEffects.matches || !document.startViewTransition) {
+      applyTheme(false);
+      persistPreferences();
+      return;
+    }
+
+    const maxRadius = Math.hypot(window.innerWidth, window.innerHeight);
+    root.classList.remove('theme-to-dark', 'theme-to-light');
+    root.classList.add('theme-transitioning', toDark ? 'theme-to-dark' : 'theme-to-light');
+
+    const transition = document.startViewTransition(() => applyTheme(true));
+
+    let titleBarSynced = false;
+    const syncTitleBarNow = () => {
+      if (titleBarSynced) return;
+      titleBarSynced = true;
+      window.hoshinoDesktop?.setTitleBarTheme?.(toDark);
+    };
+    const titleBarTimer = setTimeout(syncTitleBarNow, toDark ? 720 : 680);
+
+    let activeAnim = null;
+    transition.ready.then(() => {
+      const clipFrames = toDark
+        ? ['circle(0px at 0% 100%)', `circle(${maxRadius}px at 0% 100%)`]
+        : [`circle(${maxRadius}px at 100% 0%)`, 'circle(0px at 100% 0%)'];
+
+      activeAnim = root.animate(
+        { clipPath: clipFrames },
+        {
+          duration: toDark ? 1050 : 960,
+          easing: toDark
+            ? 'cubic-bezier(0.22, 1, 0.36, 1)'
+            : 'cubic-bezier(0.4, 0, 0.2, 1)',
+          fill: 'both',
+          pseudoElement: toDark
+            ? '::view-transition-new(root)'
+            : '::view-transition-old(root)',
+        }
+      );
+    }).catch(() => {});
+
+    transition.finished.finally(() => {
+      clearTimeout(titleBarTimer);
+      syncTitleBarNow();
+      activeAnim?.cancel();
+      root.classList.remove('theme-transitioning', 'theme-to-dark', 'theme-to-light');
+      persistPreferences();
+    });
+  }
+
+  let pinInitialized = false;
+  let lastPinnedState = false;
   function syncPinButton(isPinned) {
     const btn = $('win-pin-btn');
     if (!btn) return;
-    btn.classList.toggle('is-pinned', Boolean(isPinned));
-    btn.innerHTML = isPinned ? ICON_SVG.pinOn : ICON_SVG.pinOff;
-    btn.setAttribute('data-tip', t(isPinned ? 'top.unpinTip' : 'top.pinTip'));
+    const pinned = Boolean(isPinned);
+    const changed = pinInitialized && lastPinnedState !== pinned;
+    btn.classList.toggle('is-pinned', pinned);
+    btn.innerHTML = pinned ? ICON_SVG.pinOn : ICON_SVG.pinOff;
+    btn.setAttribute('data-tip', t(pinned ? 'top.unpinTip' : 'top.pinTip'));
+    if (changed) {
+      btn.classList.remove('anim-pin-in', 'anim-pin-out');
+      void btn.offsetWidth;
+      const cls = pinned ? 'anim-pin-in' : 'anim-pin-out';
+      btn.classList.add(cls);
+      btn.addEventListener('animationend', () => btn.classList.remove(cls), { once: true });
+    }
+    pinInitialized = true;
+    lastPinnedState = pinned;
   }
 
   function setEditorMode(mode) {
@@ -4124,11 +4360,17 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     document.querySelector('[data-pref=quality]').disabled = !prefs.webp;
     $('quality-value').value = prefs.quality + '%';
     $('meta-touch-updated').checked = prefs.updated;
-    $('color-hex').value = $('color-picker').value = prefs.accent;
-    $('recent-colors').replaceChildren(...prefs.recent.map(color => {
+    if ($('color-picker')) $('color-picker').value = prefs.accent;
+    const customList = prefs.recent.filter((c) => !PRESET_ACCENTS.has(c.toLowerCase())).slice(0, MAX_CUSTOM_COLORS);
+    const activeHex = (localStorage.getItem('hoshino-studio-accent') || prefs.accent || '#3b82f6').toLowerCase();
+    $('recent-colors').replaceChildren(...customList.map((color) => {
       const b = document.createElement('button');
-      b.style.background = color;
+      b.type = 'button';
+      b.className = 'swatch-btn';
+      b.dataset.accent = color;
+      b.style.setProperty('--sw', color);
       b.title = color;
+      b.classList.toggle('is-active', color.toLowerCase() === activeHex);
       b.onclick = () => chooseColor(color);
       return b;
     }));
@@ -4137,8 +4379,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
   function chooseColor(hex) {
     if (!/^#[0-9a-f]{6}$/i.test(hex)) return syncPrefs();
-    prefs.recent = [...new Set([hex.toLowerCase(), ...prefs.recent])].slice(0,5);
-    applyAccentColor(hex);
+    const clean = hex.toLowerCase();
+    if (!PRESET_ACCENTS.has(clean)) {
+      const customs = prefs.recent.filter((c) => !PRESET_ACCENTS.has(c.toLowerCase()) && c.toLowerCase() !== clean);
+      prefs.recent = [clean, ...customs].slice(0, MAX_CUSTOM_COLORS);
+    }
+    applyAccentColor(clean);
     syncPrefs();
   }
 
@@ -4194,6 +4440,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   function initSettings() {
     const panel = $('view-settings');
     const nav = $('pref-nav');
+    const sentinel = $('pref-nav-sentinel');
     const tabs = [...nav.children];
     const sections = tabs.map(btn => $(btn.id.replace('nav-', 'sec-')));
     const content = nav.parentElement;
@@ -4201,6 +4448,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     function follow() {
       frame = 0;
       const y = panel.scrollTop;
+      if (y <= 0) nav.classList.remove('is-stuck');
       const index = Math.max(0, stops.findLastIndex(stop => stop <= y + 1));
       tabs.forEach((btn, i) => btn.classList.toggle('chosen', i === index));
     }
@@ -4210,11 +4458,15 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       const inset = parseFloat(style.paddingTop) + nav.offsetHeight + 12;
       const origin = panel.getBoundingClientRect().top + panel.clientTop + inset - panel.scrollTop;
       stops = sections.map((section, i) => i ? section.getBoundingClientRect().top - origin : 0);
-      // 只补足末栏对齐导航所缺的距离。观察内容盒，避免补白触发循环测量。
-      const end = content.lastElementChild.getBoundingClientRect().bottom;
+      // 只补足末栏对齐导航所缺的距离。测量关于卡片底边，避免绝对定位装饰层干扰计算。
+      const endAnchor = $('settings-about-card') || content.lastElementChild;
+      const end = endAnchor.getBoundingClientRect().bottom;
       const remaining = end - origin - stops.at(-1);
       const extra = panel.clientHeight - inset - parseFloat(style.paddingBottom) - remaining;
-      content.style.paddingBottom = Math.max(0, Math.ceil(extra)) + 'px';
+      const padBottom = Math.max(0, Math.ceil(extra));
+      content.style.paddingBottom = padBottom + 'px';
+      content.style.setProperty('--settings-spacer-h', padBottom + 'px');
+      $('settings-spacer-deco')?.classList.toggle('is-compact', padBottom < 180);
       scheduleFollow();
     }
     function scheduleFollow() {
@@ -4226,6 +4478,15 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         behavior: reduceEffects.matches || readGlassOptions().performance ? 'instant' : 'smooth' });
     });
     panel.addEventListener('scroll', scheduleFollow, { passive:true });
+    if (sentinel && 'IntersectionObserver' in window) {
+      const stickyObserver = new IntersectionObserver(
+        ([entry]) => {
+          nav.classList.toggle('is-stuck', !entry.isIntersecting && panel.scrollTop > 0);
+        },
+        { root: panel, threshold: 0 }
+      );
+      stickyObserver.observe(sentinel);
+    }
     const layoutObserver = new ResizeObserver(measureSections);
     for (const el of [panel, nav, content]) layoutObserver.observe(el);
     syncPrefs();
@@ -4240,14 +4501,20 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     }
     const quality = panel.querySelector('[data-pref=quality]');
     quality.oninput = () => $('quality-value').value = quality.value + '%';
+    $('color-add-btn').onclick = () => {
+      const picker = $('color-picker');
+      picker.value = localStorage.getItem('hoshino-studio-accent') || prefs.accent || '#3b82f6';
+      picker.click();
+    };
     $('color-picker').oninput = e => {
-      $('color-hex').value = e.target.value;
       applyFlClashColorScheme(e.target.value);
     };
     $('color-picker').onchange = e => chooseColor(e.target.value);
-    $('color-hex').onchange = e => chooseColor(e.target.value.trim());
-    $('color-hex').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
-    $('color-reset').onclick = () => chooseColor('#3b82f6');
+    $('color-reset').onclick = () => {
+      prefs.recent = [];
+      applyAccentColor('#3b82f6');
+      syncPrefs();
+    };
     $('identity-reload').onclick = refreshIdentity;
     $('connection-result').textContent = t('pref.connect');
     const about = (title, message) => askConfirm(message, { title, notice:true, okText:t('confirm.close'), tone:'neutral' });
@@ -4317,7 +4584,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       }
     });
     document.addEventListener('click', e => {
-      if (e.target.closest('[data-set-theme],[data-color-style],#theme-btn,#font-scale-reset')) persistPreferences();
+      if (e.target.closest('[data-color-style],#font-scale-reset')) persistPreferences();
     });
   }
 
@@ -4482,6 +4749,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     window.hoshinoDesktop?.onWindowStateChanged?.((st) => {
       syncPinButton(st.alwaysOnTop);
       document.documentElement.classList.toggle('is-maximized', Boolean(st.maximized));
+      document.documentElement.classList.toggle('is-fullscreen', Boolean(st.fullScreen));
       if (st.nativeTitleBar !== undefined) {
         document.documentElement.classList.toggle('native-titlebar', Boolean(st.nativeTitleBar));
       }
@@ -4501,9 +4769,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       $('preview-mode-btn').innerHTML = m ? ICON_SVG.mobile : ICON_SVG.desktop;
     });
     $('theme-btn').addEventListener('click', () => {
-      const isDark = document.documentElement.classList.toggle('dark');
-      localStorage.setItem('hoshino-studio-theme', isDark ? 'dark' : 'light');
-      syncThemeIcons();
+      toggleThemeWithDarkTide(!document.documentElement.classList.contains('dark'));
     });
 
     // 排序同步（写作台侧边栏 & 文章总览）
@@ -5102,19 +5368,19 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     document.querySelectorAll('[data-set-theme]').forEach((b) =>
       b.addEventListener('click', () => {
-        const isDark = b.dataset.setTheme === 'dark';
-        document.documentElement.classList.toggle('dark', isDark);
-        localStorage.setItem('hoshino-studio-theme', isDark ? 'dark' : 'light');
-        syncThemeIcons();
+        toggleThemeWithDarkTide(b.dataset.setTheme === 'dark');
       })
     );
 
     $('setting-pure-black')?.addEventListener('change', (e) => {
-      localStorage.setItem('hoshino-studio-pure-black', e.target.checked ? '1' : '0');
-      if (e.target.checked && !document.documentElement.classList.contains('dark')) {
-        document.documentElement.classList.add('dark');
-        localStorage.setItem('hoshino-studio-theme', 'dark');
+      const checked = e.target.checked;
+      if (checked && !document.documentElement.classList.contains('dark')) {
+        toggleThemeWithDarkTide(true, () => {
+          localStorage.setItem('hoshino-studio-pure-black', '1');
+        });
+        return;
       }
+      localStorage.setItem('hoshino-studio-pure-black', checked ? '1' : '0');
       syncThemeIcons();
     });
 
@@ -5237,6 +5503,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       historyRequest++;
       selectionContext = '';
       historyCache.clear();
+      publishSnapshot = { workspace: '', gitData: null, deployData: null, headHash: '' };
+      clearTimeout(publishWarmTimer);
       closeDeploy();
       $('history-search').value = '';
       state.historyScope = 'local';
@@ -5286,7 +5554,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (state.activeView === 'publish') await loadPublishCenter();
     if (state.activeView === 'friends') await loadFriends();
     if (state.activeView === 'ai') syncAiPreviewPane();
-    if (state.activeView !== 'publish') refreshGitBadge();
+    if (state.activeView !== 'publish') {
+      refreshGitBadge();
+      schedulePublishWarmup(state.workspaceDir);
+    }
     if (state.activeView === 'media') await loadImages();
     else loadImages().catch(() => {});
   }
@@ -5295,6 +5566,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const startup = await window.hoshinoDesktop?.getWindowState?.();
     if (startup?.nativeTitleBar) document.documentElement.classList.add('native-titlebar');
     if (startup?.maximized) document.documentElement.classList.add('is-maximized');
+    if (startup?.fullScreen) document.documentElement.classList.add('is-fullscreen');
     if (startup?.preferences) restorePrefs(startup.preferences);
     // 清理旧版本可能残留在 localStorage 的大尺寸 Base64 背景图，释放启动解析开销
     if (localStorage.getItem('hoshino-studio-custom-bg')) {

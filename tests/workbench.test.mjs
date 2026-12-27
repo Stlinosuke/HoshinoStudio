@@ -5,11 +5,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
-import { windowChrome } from '../electron/desktop.mjs';
+import { TITLEBAR_HEIGHT, windowChrome } from '../electron/desktop.mjs';
 import { preferences } from '../renderer/preferences.js';
 import { graphRows, parseMessage, summarizeDiff } from '../renderer/publishing.js';
-import { commitChanges, getCommitHistory, getCommitDetails, getDetailedGitStatus, getFileDiff,
-  getCommitDiffContext, mergeCandidates, mergeDraft, pushChanges } from '../core/git.mjs';
+import { commitChanges, getCommitHistory, getCommitDetails, getCommitDetailsAsync, getDetailedGitStatus, getFileDiff, getFileDiffAsync,
+  getCommitDiffContext, getDeployConfig, getDeployConfigAsync, getGitStatusSnapshotAsync, listBranches, mergeCandidates, mergeDraft, pushChanges } from '../core/git.mjs';
 import { importImageBuffer } from '../core/images.mjs';
 import { createPost } from '../core/posts.mjs';
 
@@ -119,20 +119,64 @@ test('clean draft merge produces two parent lanes and can push to a local bare r
   assert.equal(getCommitHistory(dir,100,'origin/main')[0].fullHash, history[0].fullHash);
 });
 
-test('Windows uses the system frame and native caption controls', () => {
-  for (const dark of [false, true]) {
-    const chrome = windowChrome(dark, 'win32');
-    assert.equal(chrome.frame, true);
-    assert.equal(chrome.titleBarStyle, 'default');
+test('Windows uses single-layer hidden titlebar with native overlay and zero subprocess font code', () => {
+  const light = windowChrome(false, 'win32');
+  const dark = windowChrome(true, 'win32');
+  for (const [chrome, symbolColor] of [[light, '#374151'], [dark, '#e5e7eb']]) {
+    assert.equal(chrome.titleBarStyle, 'hidden');
+    assert.equal(chrome.frame, undefined);
     assert.equal(chrome.transparent, false);
     assert.equal(chrome.hasShadow, true);
     assert.ok(chrome.thickFrame && chrome.minimizable && chrome.maximizable);
-    assert.ok(!chrome.titleBarOverlay && !chrome.backgroundMaterial);
+    assert.ok(!chrome.backgroundMaterial);
+    assert.deepEqual(chrome.titleBarOverlay, {
+      color: '#00000000',
+      symbolColor,
+      height: TITLEBAR_HEIGHT,
+    });
   }
+  assert.equal(TITLEBAR_HEIGHT, 44);
   assert.equal(windowChrome(false, 'linux').frame, false);
+  const desktopSrc = fs.readFileSync(new URL('../electron/desktop.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(desktopSrc, /child_process|powershell|cmd\.exe|reg\s+query/i);
 });
 
 test('font map preserves localized names and excludes injected CSS', () => {
   const fontMap = { globalZh: "'华文宋体'", uiEn: "'Segoe UI Variable Display'", edZh: "'思源黑体 (简体)'" };
   assert.deepEqual(preferences({fontMap:{...fontMap, pvEn:'a; color:red', pvZh:'url(file:///font)'}}).fontMap, fontMap);
+});
+
+test('async Git snapshot, details, diff, and deploy config match sync helpers', async t => {
+  const { dir, git, write } = repo(t);
+  git('switch', '-c', 'draft-note');
+  write('draft.md', 'hello\n');
+  git('add', 'draft.md');
+  git('commit', '-m', 'feat: draft note');
+  git('switch', 'main');
+  git('tag', 'v0.1.0');
+  write('中文 [1].md', 'new line\n');
+  write('base.md', 'edited\n');
+  git('add', 'base.md');
+  write('base.md', 'edited again\n');
+
+  const syncStatus = getDetailedGitStatus(dir);
+  const asyncSnapshot = await getGitStatusSnapshotAsync(dir);
+  assert.equal(asyncSnapshot.available, true);
+  assert.equal(asyncSnapshot.branch, syncStatus.branch);
+  assert.equal(asyncSnapshot.upstream, syncStatus.upstream);
+  assert.equal(asyncSnapshot.ahead, syncStatus.ahead);
+  assert.deepEqual(asyncSnapshot.files, syncStatus.files);
+  assert.deepEqual(asyncSnapshot.branches, listBranches(dir));
+  assert.deepEqual(asyncSnapshot.drafts, mergeCandidates(dir));
+  assert.deepEqual(asyncSnapshot.history, getCommitHistory(dir, 100));
+  assert.equal(asyncSnapshot.latest.tag, 'v0.1.0');
+
+  const headHash = asyncSnapshot.history[0].fullHash;
+  assert.deepEqual(await getCommitDetailsAsync(dir, headHash), getCommitDetails(dir, headHash));
+  assert.equal(await getFileDiffAsync(dir, 'base.md', true, true), getFileDiff(dir, 'base.md', true, true));
+  assert.equal(await getFileDiffAsync(dir, '中文 [1].md', false, true), getFileDiff(dir, '中文 [1].md', false, true));
+  assert.deepEqual(await getDeployConfigAsync(dir), getDeployConfig(dir));
+
+  const brief = await getGitStatusSnapshotAsync(dir, true);
+  assert.deepEqual(brief, getDetailedGitStatus(dir, true));
 });

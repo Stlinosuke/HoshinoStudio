@@ -1,6 +1,6 @@
-import { listSystemFonts, windowChrome } from './desktop.mjs';
+import { getTitleBarOverlay, windowChrome } from './desktop.mjs';
 import { preferences } from '../renderer/preferences.js';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -145,6 +145,7 @@ function emitWindowState() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('window:stateChanged', {
     maximized: mainWindow.isMaximized(),
+    fullScreen: mainWindow.isFullScreen(),
     alwaysOnTop: mainWindow.isAlwaysOnTop(),
     nativeTitleBar,
   });
@@ -198,7 +199,9 @@ function createWindow(port) {
     forceClosing = false;
     mainWindow = null;
   });
-  for (const event of ['maximize', 'unmaximize', 'restore']) mainWindow.on(event, emitWindowState);
+  for (const event of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) {
+    mainWindow.on(event, emitWindowState);
+  }
   mainWindow.on('always-on-top-changed', emitWindowState);
 
   mainWindow.loadURL(`http://127.0.0.1:${port}/`);
@@ -246,17 +249,17 @@ ipcMain.handle('window:getState', () => ({
   material: configState.material,
   glass: configState.glass,
   maximized: mainWindow ? mainWindow.isMaximized() : false,
+  fullScreen: mainWindow ? mainWindow.isFullScreen() : false,
   alwaysOnTop: mainWindow ? mainWindow.isAlwaysOnTop() : false,
   nativeTitleBar,
 }));
-ipcMain.handle('fonts:list', event => {
-  if (event.senderFrame !== mainWindow?.webContents.mainFrame) return [];
-  return listSystemFonts();
-});
 ipcMain.on('window:setTitleBarTheme', (event, isDark) => {
   if (!nativeTitleBar || event.senderFrame !== mainWindow?.webContents.mainFrame) return;
-  const theme = isDark ? 'dark' : 'light';
-  if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
+  const dark = Boolean(isDark);
+  // 仅更新 titleBarOverlay 符号色，避免运行时改写 nativeTheme.themeSource 触发 Win11 DWM 阴影突变
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setTitleBarOverlay(getTitleBarOverlay(dark));
+  }
 });
 // Windows 的标题栏、双击与三键完全交由系统处理。
 ipcMain.on('window:minimize', () => {
@@ -512,6 +515,18 @@ app.whenReady().then(async () => {
       configState.debugLogging = Boolean(enabled);
       persistConfig();
     },
+  });
+  const isLocalOrigin = (origin) => typeof origin === 'string' && origin.startsWith('http://127.0.0.1:');
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+    if (permission === 'local-fonts' && isLocalOrigin(requestingOrigin)) return true;
+    return false;
+  });
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (permission === 'local-fonts' && isLocalOrigin(webContents?.getURL?.())) {
+      callback(true);
+      return;
+    }
+    callback(false);
   });
   logger.info('bridge', '本地桥接服务已启动', { port: bridge.port });
   createWindow(bridge.port);

@@ -84,7 +84,7 @@ HoshinoStudio-Desktop/
 - `/api/git/status` 的 `available` 区分仓库不可用和无改动。`ahead` 只在可以读取上游跟踪分支时显示。部署结果需要平台提供，不能从提交或推送推断。
 
 - 版本页文件勾选只保存在渲染层。提交时传入当前分支与路径列表，服务端校验后以字面路径提交所选文件的磁盘内容。未选择的暂存文件保留。草稿合并仅限干净的 main 或 master 分支。
-- 日常角标走 `/api/git/status?brief=1`。历史按工作区与范围刷新，最多返回 100 条，详情按需读取。运行 `node --test` 使用临时仓库和本地裸仓库回归。
+- 日常角标走 `/api/git/status?brief=1`。版本与部署页的只读 Git 路由（状态快照、历史、分支、提交详情、Diff、部署配置）使用 `core/git.mjs` 的异步并发函数（`status --porcelain=v2` + `for-each-ref` + 非阻塞 `execFile`），写操作维持原有同步串行校验。前端以工作区级快照缓存与空闲预热实现首帧秒开，HEAD 变化或执行变更操作后失效细节缓存。历史按工作区与范围刷新，最多返回 100 条。运行 `node --test` 使用临时仓库和本地裸仓库回归。
 
 ## 5. 界面材质与持久化
 
@@ -92,8 +92,8 @@ HoshinoStudio-Desktop/
 - `initMaterials` 绑定静态控件，`showMenu` 给动态菜单绑定 `trackGlass`。滑块拖动时仅更新小样，确认后统一更新根变量并保存。性能模式暂停实时模糊与指针光效，保留用户调节值。
 - 本地桥每次启动使用随机端口。材质通过 `window:getState` 和 `window:setMaterial` 跨启动读写，保存在 `userData/hoshino-studio-config.json`。主进程只接受应用主帧传入的 `soft`、`crystal`、`frosted`。可选的 `glass` 对象由 `parseGlassOptions` 校验，含整数 `transparency`（0–80）、`blur`（0–32）以及布尔值 `highlights`、`performance`。当前来源的 `localStorage` 用于首屏与旧偏好兼容，旧值 `liquid` 对应 `soft`。
 - `window:preferences` 将偏好白名单写入现有配置。JSON 迁移包含写作、媒体、外观、字体映射（`fontMap` 与旧版 `fonts` 索引兼容）、默认模型等选项，排除工作区列表、服务地址和密钥。导入时同步校验材质和字体选项。
-- Windows 下主窗口通过 `electron/desktop.mjs` 使用不透明宿主与标准标题栏，系统接管圆角、边框、阴影和三键。`html.native-titlebar` 隐藏自绘三键，玻璃材质保留在应用内。
-- 字体系统通过动态 `@font-face` + `unicode-range` 隔离中英文（默认 `Google Sans / Segoe UI` + `MiSans`，编辑器 `JetBrains Mono` + `MiSans`）。首次打开字体菜单经主框架限定的 `fonts:list` IPC 异步调用固定 Windows PowerShell 脚本，用 System.Drawing 枚举并缓存字体家族名称和别名。脚本不接收页面参数，不返回文件路径。不可用时回退至 `queryLocalFonts` 或预设。`fontMap` 持久化字体名，保留旧索引兼容。下拉菜单由内层 `.select-scroll` 滚动。
+- Windows 下主窗口通过 `electron/desktop.mjs` 采用 `titleBarStyle: 'hidden'` + `titleBarOverlay`（透明底色、高度 44px、不透明宿主），保留 DWM 原生圆角、阴影、最大化动画与 Snap Layouts，左上角保留品牌图标与圆角胶囊工作区按钮，右侧通过 `env(titlebar-area-width)` 自适应避让系统三键；`html.native-titlebar` 隐藏自绘三键，玻璃材质保留在应用内。
+- 字体系统通过动态 `@font-face` + `unicode-range` 隔离中英文（默认 `Google Sans / Segoe UI` + `MiSans`，编辑器 `JetBrains Mono` + `MiSans`）。严禁调用子进程（如 `powershell.exe`）枚举字体；首次打开字体菜单通过 Chromium `window.queryLocalFonts()` 懒加载并缓存（主进程 `defaultSession` 仅对本地 `127.0.0.1` 来源静默放行 `local-fonts` 权限），不可用时降级至纯前端 Canvas 预设探测。下拉框采用「推荐字体（未搜索时隐藏未安装项）+ 其他本机字体（中文槽位 CJK 优先排序）」，支持中英文别名检索、`fontMap` 持久化及内层 `.select-scroll` 滚动。
 - `switchView` 只切换可见性，保持页面底板不动。工作区切换复用 `#ws-transition` 全窗遮罩。设置导航的末栏补白按最后一个子元素测量，调整分组时应保留末栏内容在容器末尾。
 - `askConfirm` 使用独立的原生 `#confirm-dialog`。需要阻止异步重复操作时传入 `run` 或使用 `confirmTask`。`#text-dialog` 保留给输入和普通提示。更新版本时同步检查三语 `pref.notes`。
 - 根目录执行 `npm run check` 检查桌面端语法。视觉与交互回归使用临时博客和隔离的 Electron 用户配置。
