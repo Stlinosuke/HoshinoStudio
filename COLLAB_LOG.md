@@ -13,6 +13,17 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-27 | v2.0.4（正式版）| Gemini（Antigravity）
+
+- 关联提交: 0dd1958（收口修复：折叠导航悬停发白、预览公式拖拽串位与晃动、加粗字重及首次暗潮卡顿）。正式版本标签 `v2.0.4`，已推送至 `origin`。
+- 完成内容：
+  1. **折叠导航与拖拽动效**：`studio.css` 将 `.rail.is-collapsed.is-hover-open` 背景从 `--overlay` 改为 `--glass-chrome` / `--fl-chrome` 解决悬停发白；为 `.preview-media.is-dragging` 补齐 `cardWobble` 缩放晃动动画与行内 `inline-block`；移除 `.preview-media .katex-display` 的 `pointer-events: auto`，将横向滚动与 `user-select: none` 移至外层以支持直接拖动独立公式。
+  2. **预览拖拽精确性与加粗修复**：`preview.js` 的 `moveSource()` 在移出行内元素后自动清理紧贴强调标记的边界空白（新增单测）；`app.js` 的 `syncBlockIndices()` 补齐顶层节点自身 `data-media` 同步，根治独立公式被复用后拖动却挪动行内公式的串位 Bug；`buildWeightFaceRules()` 仅保留 `400` 回退空后缀，恢复缺失独立粗体字重时的合成加粗。
+  3. **首次暗潮切换性能优化**：将 `html.theme-transitioning` 通配符收窄为精准选择器，增加 `will-change: clip-path`；启动就绪 `1000ms` 后空闲静默执行 `warmUpViewTransition()` 预热 GPU 遮罩管线，并将原生三键 `setTitleBarTheme` 计时移入 `transition.ready`。
+  4. **正式版收口**：合并 `v2.0.4-alpha.1` ~ `v2.0.4-beta.6` 与本轮修复发布正式版 `v2.0.4`（`package.json`、`CHANGELOG.md`、`COLLAB_LOG.md` 同步更新）。
+- 验证结果：`npm run check`（13 个文件语法校验 + 4 项 `tests/i18n.test.mjs`）通过，`npm test` 19/19 全部通过。
+- 交接建议：`v2.0.4` 已收口发布并推送。后续可按用户需求规划下一阶段功能（如 `electron-builder` 一键打包 `.exe`、空文件夹建站向导、文章快照时光机或真实 AI 润色联调）。
+
 ### 2026-12-27 | v2.0.4-beta.6 | Gemini（Antigravity）
 
 - 关联提交: 05d7a57（单层一体标题栏、零子进程本机字体探测、暗潮切换与设置页装饰、主题色托盘整合、文章状态改为草稿/公开、版本与部署异步并发秒开）。本地先行版标签 `v2.0.4-beta.6`。

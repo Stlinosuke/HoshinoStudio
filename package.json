@@ -1,6 +1,6 @@
 {
   "name": "hoshino-studio-desktop",
-  "version": "2.0.4-beta.6",
+  "version": "2.0.4",
   "private": true,
   "type": "module",
   "main": "electron/main.mjs",
