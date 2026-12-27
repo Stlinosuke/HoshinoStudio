@@ -13,6 +13,18 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-27 | v2.0.4-beta.4 | Gemini（Antigravity）
+
+- 关联提交: b0f263f（Windows 原生标题栏覆盖、统一下拉箭头动画、unicode-range 字体隔离与本机检测、全量英文补齐与静态 i18n 检查）。先行版里程碑由本地标签 `v2.0.4-beta.4` 标识。
+- 完成内容：
+  1. **Windows 原生窗口体验**：`electron/main.mjs` 在 `win32` 下改用 `titleBarStyle: 'hidden'` + `titleBarOverlay`（`color: '#00000000'`、`height: 47`），新增 `window:setTitleBarTheme` IPC 随深浅模式动态更新 `symbolColor`；`window:getState` / `window:stateChanged` 下发 `nativeTitleBar` 与 `maximized` 状态，前端挂 `html.native-titlebar` 为右侧系统三键预留 `146px` 并隐藏自绘最小化/最大化/关闭，保留工作区、主题、置顶按钮。
+  2. **统一下拉箭头动画**：在 `showMenu`、`closeFloatingMenu`、`togglePanel`、`closePanels` 与 `postActionIcon('chevron')` 统一同步 `.is-open` / `aria-expanded` 与 `.dropdown-arrow`，CSS 统一 `200ms cubic-bezier(0.22, 1, 0.36, 1)` 顺时针 180° 展开 / 逆时针复位（尊重 `prefers-reduced-motion`）。
+  3. **字体系统重构**：`renderer/app.js` 注入动态 `#studio-font-faces` 使用 `unicode-range` 隔离 Latin 与 CJK（支持 400/500/600/700 字重映射），默认改为全局 `Google Sans / Segoe UI` + `MiSans`、源码编辑器 `JetBrains Mono` + `MiSans`（不主动指定微软雅黑）；新增按需缓存的 Canvas + `document.fonts` 本机字体检测，未安装字体在下拉框标注「不可用」并禁用误选；新增中英文与等宽三行实时预览卡片；`renderer/preferences.js` 增补白名单 `fontMap` 并修复 `saveFontPreferences` 持久化至桌面配置（兼容旧版 `fonts` 索引）。
+  4. **彻底补齐英文与静态检查**：补齐 AI 模型读取状态、Ollama、AI 对话/划词、图库/友链/工作区、Git 状态、主进程原生右键菜单与对话框（`MAIN_I18N`）、以及三语 `pref.notes`（三语各 627 键对齐）；新增 `tests/i18n.test.mjs` 并接入 `npm run check` 与 `npm test`。
+- 验证结果：`npm run check`（12 份源码语法校验 + 4 项静态 i18n 校验）全部通过；`npm test`（`preview.test.mjs` 6 项 + `workbench.test.mjs` 5 项 + `i18n.test.mjs` 4 项，共 15 项测试）15/15 全部通过。
+- 踩坑提醒：Windows 原生 `titleBarOverlay` 的悬停 Snap Layouts、系统圆角与最大化/最小化动画需在真实 Windows 11 桌面实机验收；若某些高 DPI 下 `padding-right: 146px` 边距需微调，可直接调整 `studio.css` 中 `html.native-titlebar .topbar`。
+- 交接建议：待用户实机验收 `v2.0.4-beta.4` 的 Win11 原生窗口手感、箭头动效、字体隔离与 English 界面，无明显瑕疵即可收口 `v2.0.4` 正式版并推送 GitHub。
+
 ### 2026-12-27 | v2.0.4-beta.3 | GPT（Codex）
 
 - 关联提交: 0f54d3c

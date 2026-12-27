@@ -42,7 +42,7 @@ HoshinoStudio-Desktop/
 ├── README.md               # 启动与功能说明
 ├── package.json            # 依赖与启动脚本
 ├── electron/
-│   ├── main.mjs            # Electron 主进程（无边框磨砂窗口 / 置顶固定 / 多工作区配置 / 原生右键菜单 / IPC）
+│   ├── main.mjs            # Electron 主进程（Windows 原生 titleBarOverlay 磨砂窗口 / 置顶固定 / 多工作区配置 / 多语原生右键菜单 / IPC）
 │   ├── preload.cjs         # 安全预加载桥（contextBridge 暴露窗口控制与桌面原生能力）
 │   ├── icon.svg            # 高对比度任务栏图标源图
 │   └── icon.png            # 窗口与任务栏应用图标
@@ -55,6 +55,7 @@ HoshinoStudio-Desktop/
 │   └── git.mjs             # 可视化 Git 分支管理 / 垂直时间线 / Diff / Stage / Commit / Push / Revert / Reset
 ├── server/
 │   └── bridge.mjs          # 内嵌于主进程的 127.0.0.1 本地 HTTP 桥（零外部端口暴露，随机空闲端口）
+├── tests/i18n.test.mjs     # 三语字典对齐、HTML/JS 键名与防硬编码中文静态检查
 ├── tests/workbench.test.mjs # 偏好、文章与媒体、分支合并与本地仓库发布回归
 ├── tests/preview.test.mjs  # 预览源码区间、移动与语法保护回归
 └── renderer/               # FlClash 风格桌面前端，提供柔光、冰晶和磨砂浮层
@@ -89,7 +90,9 @@ HoshinoStudio-Desktop/
 - `renderer/studio.css` 的常驻控件和分组卡片用渐变、底色与内阴影表现材质。正文与预览保留独立底板。实时模糊仅用于 `.glass-surface` 浮层与小样、覆盖内容的抽屉和壁纸上的顶栏、导航及侧栏。列表滚动项不单独添加模糊或光效监听。
 - `initMaterials` 绑定静态控件，`showMenu` 给动态菜单绑定 `trackGlass`。滑块拖动时仅更新小样，确认后统一更新根变量并保存。性能模式暂停实时模糊与指针光效，保留用户调节值。
 - 本地桥每次启动使用随机端口。材质通过 `window:getState` 和 `window:setMaterial` 跨启动读写，保存在 `userData/hoshino-studio-config.json`。主进程只接受应用主帧传入的 `soft`、`crystal`、`frosted`。可选的 `glass` 对象由 `parseGlassOptions` 校验，含整数 `transparency`（0–80）、`blur`（0–32）以及布尔值 `highlights`、`performance`。当前来源的 `localStorage` 用于首屏与旧偏好兼容，旧值 `liquid` 对应 `soft`。
-- `window:preferences` 将偏好白名单写入现有配置。JSON 迁移包含写作、媒体、外观、默认模型等选项，排除工作区列表、服务地址和密钥。导入时同步校验材质和字体选项。
+- `window:preferences` 将偏好白名单写入现有配置。JSON 迁移包含写作、媒体、外观、字体映射（`fontMap` 与旧版 `fonts` 索引兼容）、默认模型等选项，排除工作区列表、服务地址和密钥。导入时同步校验材质和字体选项。
+- Windows 下主窗口使用 `titleBarStyle: 'hidden'` + `titleBarOverlay` 保留系统原生圆角、过渡动画与 Snap Layouts，明暗切换通过 `window:setTitleBarTheme` 同步原生标题栏按钮符号色；渲染端通过 `html.native-titlebar` 预留右侧系统按钮区并保留工作区、主题、置顶按钮。
+- 字体系统通过动态 `@font-face` + `unicode-range` 隔离中英文字符渲染（全局默认 `Google Sans / Segoe UI` + `MiSans`，编辑器默认 `JetBrains Mono` + `MiSans`），按需探测并缓存本机可用字体，未安装字体在下拉列表中标注不可用。
 - `switchView` 只切换可见性，保持页面底板不动。工作区切换复用 `#ws-transition` 全窗遮罩。设置导航的末栏补白按最后一个子元素测量，调整分组时应保留末栏内容在容器末尾。
 - `askConfirm` 使用独立的原生 `#confirm-dialog`。需要阻止异步重复操作时传入 `run` 或使用 `confirmTask`。`#text-dialog` 保留给输入和普通提示。更新版本时同步检查三语 `pref.notes`。
 - 根目录执行 `npm run check` 检查桌面端语法。视觉与交互回归使用临时博客和隔离的 Electron 用户配置。

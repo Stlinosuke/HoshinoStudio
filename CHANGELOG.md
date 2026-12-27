@@ -3,6 +3,20 @@
 All notable changes to **HoshinoStudio Desktop** will be documented in this file.
 本项目由用户策划，并由 **Gemini & GPT 交叉维护**（交接上下文见 [COLLAB_LOG.md](./COLLAB_LOG.md)）。
 
+## [2.0.4-beta.4] - 2026-12-27 [by Gemini]
+
+### Added
+- 新增中英文独立实时字体预览卡片（英文、中文、编辑器等宽三区实时对比），以及按需触发并缓存的本机字体可用性检测（未安装字体在下拉菜单中标注「不可用」避免静默回退）。
+- 新增静态国际化检查测试 [tests/i18n.test.mjs](./tests/i18n.test.mjs) 并接入 `npm run check` 与 `npm test`，自动拦截三语漏键、无效引用及页面/动态提示中的硬编码中文。
+
+### Changed
+- Windows 平台窗口切换为 Electron 原生 `titleBarStyle: 'hidden'` + `titleBarOverlay` 方案，恢复 Win11 原生圆角、最大化取消圆角、系统过渡动画与悬停最大化按钮的 Snap Layouts 分屏；保留玻璃顶栏的工作区、明暗主题与窗口置顶按钮，并随深浅主题实时同步系统按钮符号色。
+- 统一全应用下拉箭头旋转动画（`200ms cubic-bezier(0.22, 1, 0.36, 1)`，展开顺时针 180°、收起逆时针复位），覆盖标题、列表、组件、工作区、文章打开方式、排序、分支与全部设置选择器，点击外部、按 Esc 或切换菜单同步复位。
+- 重构字体渲染引擎：通过动态 `@font-face` + `unicode-range` 严格隔离中英文字符渲染，默认配置调整为全局 `Google Sans / Segoe UI` + `MiSans`、源码编辑器 `JetBrains Mono` + `MiSans`（不再主动指定微软雅黑）；新增 `fontMap` 持久化至桌面配置并兼容保留旧版用户偏好。
+
+### Fixed
+- 彻底补全 English 及繁中本地化：覆盖 AI 模型自动读取状态、Ollama 检测、AI 对话与划词提示、图库/友链/工作区菜单、Git 切换状态、系统原生右键菜单与文件对话框、工具提示与无障碍标签（三语各 627 键完全对齐）。
+
 ## [2.0.4-beta.3] - 2026-12-27 [by GPT]
 
 ### Changed
