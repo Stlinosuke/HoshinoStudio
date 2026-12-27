@@ -38,9 +38,9 @@
   --fs-base: calc(14.5px * var(--text-scale));
   --fs-md: calc(15.5px * var(--text-scale));
   --fs-lg: calc(23px * var(--text-scale));
-  --font-ui: "Google Sans", "PingFang SC", "Hiragino Sans GB", "MiSans", "Microsoft YaHei UI", sans-serif;
-  --font-preview: "Google Sans", "PingFang SC", "Hiragino Sans GB", "MiSans", "Microsoft YaHei UI", sans-serif;
-  --font-editor: "JetBrains Mono", "Cascadia Code", "Consolas", "PingFang SC", "MiSans", monospace;
+  --font-ui: "StudioUiLatin", "StudioUiCJK", "MiSans", sans-serif;
+  --font-preview: "StudioPreviewLatin", "StudioPreviewCJK", "MiSans", sans-serif;
+  --font-editor: "StudioEditorLatin", "StudioEditorCJK", "MiSans", monospace;
   --bg-opacity: 0.75;
 }
 
@@ -161,6 +161,10 @@ html.dark .brand-logo { filter: brightness(1.75) contrast(0.95); }
 .title-input:focus { background: var(--fl-card); text-overflow: clip; }
 .dirty-dot { color: #f97316; font-size: 12px; }
 .top-divider { width: 1px; height: 20px; background: var(--fl-divider); margin: 0 2px; }
+
+/* Windows 11 原生标题栏覆盖模式：为右侧系统最小化/最大化/关闭区预留空间，并隐藏自绘三键 */
+html.native-titlebar .topbar { padding-right: 146px; }
+html.native-titlebar :is(#win-min-btn, #win-max-btn, #win-close-btn) { display: none; }
 
 /* 自绘 FlClash 风格悬浮窗口按钮 */
 .win-controls { display: flex; align-items: center; gap: 3px; }
@@ -825,8 +829,19 @@ html.dark .danger-action { color: #ffa5a5; }
 .cselect-trigger:hover { background: var(--fl-inset); }
 .cselect-trigger.is-open { box-shadow: 0 0 0 2px var(--studio-accent); }
 .cselect-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cselect-arrow { width: 13px; height: 13px; opacity: 0.65; flex-shrink: 0; transition: transform 0.18s ease; }
-.cselect-trigger.is-open .cselect-arrow { transform: rotate(180deg); }
+.cselect-arrow, .dropdown-arrow, .adv-chevron {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center;
+}
+.cselect-arrow { width: 13px; height: 13px; opacity: 0.65; flex-shrink: 0; }
+.cselect-trigger.is-open .cselect-arrow,
+.is-open > .dropdown-arrow,
+[aria-expanded="true"] > .dropdown-arrow,
+.open-group [data-act="open-menu"].is-open .dropdown-arrow,
+.settings-advanced[open] .adv-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .cselect-arrow, .dropdown-arrow, .adv-chevron { transition: none; }
+}
 .cselect-group-label { padding: 5px 10px 3px; font-size: 10.5px; font-weight: 600; color: var(--studio-muted); }
 
 /* 图库中心 */

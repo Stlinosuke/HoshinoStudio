@@ -33,10 +33,12 @@ function repo(t) {
 
 test('only validated settings cross the preference boundary', () => {
   const prefs = preferences({ accent: '#abcdef', recent: ['#abcdef', 'red'], fonts:[1, 'x'],
+    fontMap: { globalEn: "'Google Sans', 'Segoe UI'", globalZh: "'MiSans'", edEn: 'bad\\url:http://x', extra: 'nope' },
     key:'secret', dir:'local', autosave:5, quality:300, author:'tester', model:'https://example.org' });
   assert.equal(prefs.accent, '#abcdef');
   assert.deepEqual(prefs.recent, ['#abcdef']);
   assert.deepEqual(prefs.fonts, [1,0]);
+  assert.deepEqual(prefs.fontMap, { globalEn: "'Google Sans', 'Segoe UI'", globalZh: "'MiSans'" });
   assert.equal(prefs.model, '');
   assert.equal(prefs.author, 'tester');
   assert.equal(prefs.autosave, 0);

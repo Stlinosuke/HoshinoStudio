@@ -38,10 +38,10 @@
           <img src="/studio/assets/logo.svg" class="brand-logo" alt="HoshinoStudio" />
           <span>HoshinoStudio</span>
         </div>
-        <button id="workspace-pick-btn" class="btn btn-soft" data-tip="管理与切换工作区" data-i18n-tip="top.workspaceTip">
+        <button id="workspace-pick-btn" class="btn btn-soft" data-tip="管理与切换工作区" data-i18n-tip="top.workspaceTip" aria-haspopup="true" aria-expanded="false">
           <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
           <span id="workspace-name" data-i18n="top.workspace">选择工作区</span>
-          <svg class="ui-ico" style="width:13px;height:13px;opacity:0.6;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          <svg class="ui-ico dropdown-arrow" style="width:13px;height:13px;opacity:0.65;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
       </div>
 
@@ -66,7 +66,7 @@
     <!-- 主容器：左侧最高优先级导航轨 + 右侧视图区 -->
     <div class="shell">
       <div class="rail-slot">
-      <nav id="nav-rail" class="rail" aria-label="主导航">
+      <nav id="nav-rail" class="rail" aria-label="主导航" data-i18n-aria="aria.nav">
         <button id="rail-toggle-btn" class="rail-toggle" data-tip="收起" data-i18n-tip="rail.collapseTip">
           <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
         </button>
@@ -116,12 +116,12 @@
           <div id="recent-workspaces"></div>
         </section>
         <aside id="sidebar" class="sidebar">
-          <div id="list-grip" tabindex="0" role="separator" aria-orientation="vertical" aria-label="调整文章列表宽度" aria-valuemin="200"></div>
+          <div id="list-grip" tabindex="0" role="separator" aria-orientation="vertical" aria-label="调整文章列表宽度" data-i18n-aria="aria.listGrip" aria-valuemin="200"></div>
           <div class="sidebar-head">
-            <button id="new-post-btn" class="icon-btn" data-tip="新建文章" data-i18n-tip="editor.newPost" aria-label="新建文章"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h16M12 4v16"/></svg></button>
+            <button id="new-post-btn" class="icon-btn" data-tip="新建文章" data-i18n-tip="editor.newPost" data-i18n-aria="editor.newPost" aria-label="新建文章"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h16M12 4v16"/></svg></button>
             <input id="search-posts" type="search" class="search-input" data-i18n-placeholder="ui.search" placeholder="筛选文章..." />
             <div class="sort-row"><span data-i18n="ui.list">文章列表</span>
-              <select id="editor-post-sort" class="sort-select" title="文章排序方式">
+              <select id="editor-post-sort" class="sort-select" title="文章排序方式" data-i18n-title="aria.sortPosts">
                 <option value="updated" data-i18n="sort.updatedDesc">最近更新</option>
                 <option value="created" data-i18n="sort.createdDesc">创建时间</option>
                 <option value="words" data-i18n="sort.wordsDesc">字数最多</option>
@@ -142,7 +142,7 @@
               <input id="title-input" type="text" class="title-input" data-i18n-placeholder="top.titlePlaceholder" placeholder="输入文章标题..." />
               <span id="dirty-dot" class="dirty-dot hidden" title="有未保存改动" data-i18n-title="ui.unsaved">●</span>
             </div>
-            <select id="article-state" aria-label="文章状态">
+            <select id="article-state" aria-label="文章状态" data-i18n-aria="aria.postStatus">
               <option value="draft" data-i18n="posts.draft">草稿</option>
               <option value="ready" data-i18n="posts.published">可发布</option>
             </select>
@@ -194,10 +194,10 @@
           <div class="writing-paper">
           <div class="toolbar">
             <div class="toolbar-group">
-              <button class="tb-btn" id="heading-menu" aria-haspopup="true" aria-labelledby="heading-label">
+              <button class="tb-btn" id="heading-menu" aria-haspopup="true" aria-expanded="false" aria-labelledby="heading-label">
                 <svg class="tb-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 4v16M19 4v16M5 12h14"/></svg>
                 <span id="heading-label" data-i18n="editor.heading">标题</span>
-                <svg width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
+                <svg class="dropdown-arrow" width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
               </button>
               <button class="tb-btn" data-snippet="bold" title="加粗" data-i18n-title="editor.bold">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 4h8a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z"/></svg>
@@ -205,9 +205,9 @@
               <button class="tb-btn" data-inline="italic" data-i18n-title="fmt.italic"><i>I</i></button>
               <button class="tb-btn" data-inline="strike" data-i18n-title="fmt.strike"><s>S</s></button>
               <button class="tb-btn" data-inline="underline" data-i18n-title="fmt.underline"><u>U</u></button>
-              <button class="tb-btn" id="block-menu" aria-haspopup="true" data-i18n-title="fmt.block">
+              <button class="tb-btn" id="block-menu" aria-haspopup="true" aria-expanded="false" data-i18n-title="fmt.block">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13"/></svg>
-                <svg width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
+                <svg class="dropdown-arrow" width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
               </button>
               <button class="tb-btn" data-snippet="code" title="行内代码" data-i18n-title="editor.inlineCode">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
@@ -229,10 +229,10 @@
             <span class="tb-sep"></span>
 
             <div class="component-menu-wrap">
-              <button id="component-menu-btn" type="button" class="tb-btn tb-primary-pill">
+              <button id="component-menu-btn" type="button" class="tb-btn tb-primary-pill" aria-haspopup="true" aria-expanded="false">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 <span data-i18n="editor.insertComp">插入组件</span>
-                <svg width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
+                <svg class="dropdown-arrow" width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
               </button>
 
               <div id="component-popover" class="component-popover hidden glass-surface">
@@ -272,7 +272,7 @@
 
             <button id="preview-mode-btn" class="icon-btn" data-tip="切换预览宽度" data-i18n-tip="editor.previewWidthTip"></button>
 
-            <div class="mode-switch" id="editor-mode-switch" role="group" aria-label="视图模式">
+            <div class="mode-switch" id="editor-mode-switch" role="group" aria-label="视图模式" data-i18n-aria="aria.viewMode">
               <button type="button" class="mode-btn" data-editor-mode="code" data-i18n="editor.modeCode">代码</button>
               <button type="button" class="mode-btn is-active" data-editor-mode="split" data-i18n="editor.modeSplit">分栏</button>
               <button type="button" class="mode-btn" data-editor-mode="preview" data-i18n="editor.modePreview">预览</button>
@@ -306,7 +306,7 @@
             </section>
           </div>
           </div>
-          <div class="document-footer"><span id="save-status" role="status"></span><span id="status-words">0 字</span><span>Markdown</span></div>
+          <div class="document-footer"><span id="save-status" role="status"></span><span id="status-words">0</span><span>Markdown</span></div>
         </div>
       </div>
 
@@ -314,7 +314,7 @@
       <section id="view-ai" class="view-pane ai-workspace hidden">
         <div class="ai-preview-col">
           <div class="ai-col-head">
-            <strong id="ai-doc-title" class="ai-doc-title">未打开文章</strong>
+            <strong id="ai-doc-title" class="ai-doc-title" data-i18n="editor.noDoc">未打开文章</strong>
             <button id="ai-back-editor-btn" class="btn btn-soft" data-i18n="ai.backEditor">返回写作</button>
           </div>
           <div class="ai-preview-scroll">
@@ -349,8 +349,8 @@
               <textarea id="ai-prompt" rows="2" data-i18n-placeholder="ai.placeholder" placeholder="输入写作需求或提问，Ctrl+Enter 发送..."></textarea>
               <div class="ai-composer-bar">
                 <div class="ai-composer-controls">
-                  <select id="ai-chat-model" class="composer-select" title="选择模型"></select>
-                  <select id="ai-chat-effort" class="composer-select" title="推理强度">
+                  <select id="ai-chat-model" class="composer-select" title="选择模型" data-i18n-title="aria.selectModel"></select>
+                  <select id="ai-chat-effort" class="composer-select" title="推理强度" data-i18n-title="aria.reasoningEffort">
                     <option value="low" data-i18n="ai.effortFast">快速</option>
                     <option value="medium" selected data-i18n="ai.effortBalanced">均衡</option>
                     <option value="high" data-i18n="ai.effortDeep">深度思考</option>
@@ -461,7 +461,7 @@
                 <span data-i18n="publish.title">版本与部署</span>
               </h2>
               <select id="git-branch-select" class="branch-select"></select>
-              <p id="git-branch-info" class="muted">分支：main</p>
+              <p id="git-branch-info" class="muted"></p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="start-preview-btn" class="btn btn-soft">
@@ -515,7 +515,7 @@
             <div class="card-head">
               <div class="git-history-head-left">
                 <strong data-i18n="wb.timeline">提交历史</strong>
-                <div class="mode-switch git-history-switch" id="git-history-scope" role="group" aria-label="提交历史视角">
+                <div class="mode-switch git-history-switch" id="git-history-scope" role="group" aria-label="提交历史视角" data-i18n-aria="aria.historyScope">
                   <button class="mode-btn" data-history-scope="all" data-i18n="wb.all"></button><button type="button" class="mode-btn is-active" data-history-scope="local" id="git-local-history-btn" data-i18n="publish.localHistory">本地</button>
                   <button type="button" class="mode-btn" data-history-scope="remote" id="git-remote-history-btn" data-i18n="publish.remoteHistory">远程</button>
                 </div>
@@ -706,12 +706,12 @@
                 <span class="muted" data-i18n="settings.accentDesc">决定按钮、指示条与全局表面色调倾向</span>
               </div>
               <div class="accent-swatches" id="accent-swatches">
-                <button type="button" class="swatch-btn" data-accent="#3b82f6" style="--sw:#3b82f6;" title="晴空蓝"></button>
-                <button type="button" class="swatch-btn" data-accent="#0f766e" style="--sw:#0f766e;" title="鼠尾草青"></button>
-                <button type="button" class="swatch-btn" data-accent="#6366f1" style="--sw:#6366f1;" title="鸢尾紫"></button>
-                <button type="button" class="swatch-btn" data-accent="#d97706" style="--sw:#d97706;" title="暖琥珀"></button>
-                <button type="button" class="swatch-btn" data-accent="#e11d48" style="--sw:#e11d48;" title="绯红玫瑰"></button>
-                <button type="button" class="swatch-btn" data-accent="#475569" style="--sw:#475569;" title="极简石板灰"></button>
+                <button type="button" class="swatch-btn" data-accent="#3b82f6" style="--sw:#3b82f6;" data-i18n-title="swatch.blue"></button>
+                <button type="button" class="swatch-btn" data-accent="#0f766e" style="--sw:#0f766e;" data-i18n-title="swatch.teal"></button>
+                <button type="button" class="swatch-btn" data-accent="#6366f1" style="--sw:#6366f1;" data-i18n-title="swatch.indigo"></button>
+                <button type="button" class="swatch-btn" data-accent="#d97706" style="--sw:#d97706;" data-i18n-title="swatch.amber"></button>
+                <button type="button" class="swatch-btn" data-accent="#e11d48" style="--sw:#e11d48;" data-i18n-title="swatch.rose"></button>
+                <button type="button" class="swatch-btn" data-accent="#475569" style="--sw:#475569;" data-i18n-title="swatch.slate"></button>
               </div>
             </div>
 
@@ -748,7 +748,7 @@
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.customBg">自定义背景</strong>
-                <span class="muted" id="setting-bg-status">使用默认背景</span>
+                <span class="muted" id="setting-bg-status" data-i18n="settings.bgDefault">使用默认背景</span>
               </div>
               <div style="display:flex;gap:8px;">
                 <button id="setting-pick-bg" class="btn btn-soft" data-i18n="settings.pickBg">选择图片</button>
@@ -799,8 +799,8 @@
                 <span class="muted" data-i18n="settings.globalFontDesc">默认应用于全站界面与正文，可在下方高级设置中分别微调</span>
               </div>
               <div class="font-pair">
-                <select id="font-global-en" class="branch-select" title="全局英文字体">
-                  <option value="" data-i18n="settings.fontDefault">默认</option>
+                <select id="font-global-en" class="branch-select" data-i18n-title="aria.globalEnFont">
+                  <option value="" data-i18n="font.defaultLatin">默认 (Google Sans / Segoe UI)</option>
                   <option value="'Google Sans', 'Segoe UI'">Google Sans</option>
                   <option value="'Inter', 'Segoe UI'">Inter</option>
                   <option value="'Segoe UI'">Segoe UI</option>
@@ -810,18 +810,35 @@
                   <option value="'Georgia', serif">Georgia</option>
                   <option value="'Times New Roman', serif">Times New Roman</option>
                 </select>
-                <select id="font-global-zh" class="branch-select" title="全局中文字体">
-                  <option value="" data-i18n="settings.fontDefault">默认</option>
-                  <option value="'PingFang SC', 'Hiragino Sans GB'">PingFang SC / 苹方</option>
+                <select id="font-global-zh" class="branch-select" data-i18n-title="aria.globalZhFont">
+                  <option value="" data-i18n="font.defaultCjk">默认 (MiSans)</option>
                   <option value="'MiSans'">MiSans</option>
-                  <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
+                  <option value="'PingFang SC', 'Hiragino Sans GB'">PingFang SC</option>
                   <option value="'Noto Sans SC'">Noto Sans SC</option>
                   <option value="'LXGW WenKai', 'LXGW WenKai Screen'">LXGW WenKai</option>
+                  <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
                   <option value="'KaiTi', 'STKaiti'">KaiTi</option>
                   <option value="'SimSun', 'Songti SC'">SimSun</option>
                   <option value="'FangSong', 'STFangsong'">FangSong</option>
                   <option value="'SimHei', 'Heiti SC'">SimHei</option>
                 </select>
+              </div>
+            </div>
+
+            <div class="settings-row font-live-row">
+              <div class="font-live-preview" id="font-live-preview">
+                <div class="font-live-item">
+                  <div class="font-live-meta"><span data-i18n="font.previewLatinLabel">英文渲染预览</span><code id="font-live-latin-name">Google Sans / Segoe UI</code></div>
+                  <div class="font-live-sample font-live-latin" id="font-live-latin" data-i18n="font.previewLatinSample">The quick brown fox jumps over 0123456789 — HoshinoStudio</div>
+                </div>
+                <div class="font-live-item">
+                  <div class="font-live-meta"><span data-i18n="font.previewCjkLabel">中文渲染预览</span><code id="font-live-cjk-name">MiSans</code></div>
+                  <div class="font-live-sample font-live-cjk" id="font-live-cjk" data-i18n="font.previewCjkSample">星野博客桌面工作台 · 中英文字符独立渲染预览</div>
+                </div>
+                <div class="font-live-item">
+                  <div class="font-live-meta"><span data-i18n="font.previewCodeLabel">编辑器等宽预览</span><code id="font-live-code-name">JetBrains Mono + MiSans</code></div>
+                  <div class="font-live-sample font-live-code" id="font-live-code" data-i18n="font.previewCodeSample">const studio = "星野工作室"; // 0O 1lI => !==</div>
+                </div>
               </div>
             </div>
 
@@ -848,9 +865,9 @@
                     <select id="font-ui-zh" class="branch-select">
                       <option value="" data-i18n="settings.fontFollowGlobal">跟随全局</option>
                       <option value="'MiSans'">MiSans</option>
-                      <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
                       <option value="'PingFang SC', 'Noto Sans SC'">PingFang / Noto Sans</option>
                       <option value="'LXGW WenKai', 'LXGW WenKai Screen'">LXGW WenKai</option>
+                      <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
                     </select>
                   </div>
                 </div>
@@ -871,8 +888,9 @@
                     <select id="font-preview-zh" class="branch-select">
                       <option value="" data-i18n="settings.fontFollowGlobal">跟随全局</option>
                       <option value="'MiSans'">MiSans</option>
-                      <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
                       <option value="'LXGW WenKai', 'LXGW WenKai Screen'">LXGW WenKai</option>
+                      <option value="'Noto Sans SC'">Noto Sans SC</option>
+                      <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
                       <option value="'KaiTi', 'STKaiti'">KaiTi</option>
                       <option value="'SimSun', 'Songti SC'">SimSun</option>
                     </select>
@@ -886,7 +904,7 @@
                   </div>
                   <div class="font-pair">
                     <select id="font-editor-en" class="branch-select">
-                      <option value="" data-i18n="settings.fontDefaultMono">默认等宽</option>
+                      <option value="" data-i18n="font.defaultEditorLatin">默认 (JetBrains Mono)</option>
                       <option value="'JetBrains Mono'">JetBrains Mono</option>
                       <option value="'Cascadia Code'">Cascadia Code</option>
                       <option value="'Consolas'">Consolas</option>
@@ -895,11 +913,11 @@
                       <option value="'Menlo', 'Monaco'">Menlo / Monaco</option>
                     </select>
                     <select id="font-editor-zh" class="branch-select">
-                      <option value="" data-i18n="settings.fontDefault">默认</option>
+                      <option value="" data-i18n="font.defaultEditorCjk">默认 (MiSans)</option>
                       <option value="'MiSans'">MiSans</option>
-                      <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
                       <option value="'Sarasa Mono SC'">Sarasa Mono SC</option>
                       <option value="'LXGW WenKai Mono'">LXGW WenKai Mono</option>
+                      <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
                     </select>
                   </div>
                 </div>
@@ -1002,7 +1020,7 @@
             <div class="settings-row about-brand"><img src="/studio/assets/logo.svg" alt="" width="46">
               <div class="settings-row-info">
                 <strong>HoshinoStudio Desktop</strong><span class="muted" id="about-context"></span>
-                <span class="muted" id="settings-about-ver">独立多工作区 Astro 博客桌面工作台</span>
+                <span class="muted" id="settings-about-ver" data-i18n="settings.aboutDesc">独立多工作区 Astro 博客桌面工作台</span>
               </div>
             </div>
             <div class="settings-row about-links">

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('hoshinoDesktop', {
     ipcRenderer.on('window:request-close', () => cb());
   },
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('window:setAlwaysOnTop', Boolean(flag)),
+  setTitleBarTheme: (isDark) => ipcRenderer.send('window:setTitleBarTheme', Boolean(isDark)),
   savePreferences: input => ipcRenderer.invoke('window:preferences', input),
   getWindowState: () => ipcRenderer.invoke('window:getState'),
   setListWidth: width => ipcRenderer.invoke('window:setListWidth', width),

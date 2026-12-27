@@ -1,9 +1,11 @@
 // 可迁移设置采用白名单。工作区、文件路径、凭据和服务地址不进入导出文件。
 const colors = /^#[0-9a-f]{6}$/i;
+const FONT_KEYS = ['globalEn', 'globalZh', 'uiEn', 'uiZh', 'pvEn', 'pvZh', 'edEn', 'edZh'];
+const SAFE_FONT_VAL = /^[A-Za-z0-9\s,'"-]{0,120}$/;
 const options = {
   draft: true, updated: true, author: '', category: '', autosave: [0, 3, 10, 30],
   webp: true, quality: 85, naming: ['original', 'date', 'article'],
-  build: true, detail: false, reopen: true, accent: '#3b82f6', recent: [], fonts: [],
+  build: true, detail: false, reopen: true, accent: '#3b82f6', recent: [], fonts: [], fontMap: {},
   theme: ['light', 'dark'], style: ['soft', 'tinted', 'vivid', 'monochrome'],
   black: false, scale: 100, lang: ['zh-CN', 'zh-TW', 'en'], model: '',
 };
@@ -12,6 +14,15 @@ export function preferences(input = {}) {
   for (const [key, def] of Object.entries(options)) {
     const val = input?.[key];
     if (key === 'fonts') out[key] = Array.isArray(val) ? val.slice(0,8).map(n => Number.isInteger(n) && n >= 0 && n <= 64 ? n : 0) : [];
+    else if (key === 'fontMap') {
+      const clean = {};
+      if (val && typeof val === 'object' && !Array.isArray(val)) {
+        for (const fk of FONT_KEYS) {
+          if (typeof val[fk] === 'string' && SAFE_FONT_VAL.test(val[fk])) clean[fk] = val[fk].trim();
+        }
+      }
+      out[key] = clean;
+    }
     else if (key === 'recent') out[key] = Array.isArray(val) ? val.filter(v => typeof v === 'string' && colors.test(v)).slice(0,5) : [];
     else if (key === 'accent') out[key] = typeof val === 'string' && colors.test(val) ? val : def;
     else if (Array.isArray(def)) out[key] = def.includes(val) ? val : def[0];

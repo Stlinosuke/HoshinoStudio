@@ -159,6 +159,37 @@
 #view-settings .scale-aa-box { min-width: 0; overflow-wrap: anywhere; }
 #view-settings .about-brand .settings-row-info { gap: 5px; }
 
+/* 中英文独立实时字体预览与本机字体可用性标记 */
+.font-live-row { display: block; }
+.font-live-preview {
+  width: 100%; display: grid; gap: 10px;
+  padding: 13px 15px; border-radius: 14px; background: var(--fl-block);
+}
+.font-live-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.font-live-item + .font-live-item { padding-top: 9px; border-top: 1px solid var(--fl-divider); }
+.font-live-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: var(--fs-xs); color: var(--studio-muted);
+}
+.font-live-meta code {
+  font-family: var(--font-editor); font-size: 11px; color: var(--studio-accent);
+  background: var(--studio-accent-soft); padding: 1px 7px; border-radius: 999px;
+  max-width: 66%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.font-live-meta code.is-fallback { background: rgba(245, 158, 11, 0.16); color: #d97706; }
+html.dark .font-live-meta code.is-fallback { color: #fbbf24; }
+.font-live-sample {
+  font-size: var(--fs-md); line-height: 1.5; color: var(--studio-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.font-live-latin, .font-live-cjk { font-family: var(--font-ui); }
+.font-live-code { font-family: var(--font-editor); font-size: var(--fs-sm); }
+.floating-menu-item.is-unavailable { opacity: 0.52; cursor: not-allowed; }
+.floating-menu-item .font-unavail-tag {
+  margin-left: auto; font-size: 10.5px; padding: 1px 6px; border-radius: 6px;
+  background: var(--fl-inset); color: var(--studio-muted); flex-shrink: 0;
+}
+
 #confirm-dialog {
   --panel-color: linear-gradient(155deg, #ffffffd6, #f6f9ffc7);
   --panel-edge: #ffffffb8;

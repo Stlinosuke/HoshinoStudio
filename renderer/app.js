@@ -379,7 +379,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       ...opts,
     });
     const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || `请求失败 (${resp.status})`);
+    if (!resp.ok) throw new Error(data.error || t('ui.reqFailed', { status: resp.status }));
     return data;
   }
 
@@ -482,7 +482,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       } else {
         activeSelection = null;
       }
-      window.hoshinoDesktop.showContextMenu({ hasSelection: Boolean(activeSelection), source: 'editor' });
+      window.hoshinoDesktop.showContextMenu({ hasSelection: Boolean(activeSelection), source: 'editor', lang: window.hoshinoI18n?.getLang() || 'zh-CN' });
     });
     cmEditor.getWrapperElement().addEventListener('keyup', () => {
       if (!cmEditor.getSelection()) hideSelectionBubble();
@@ -748,8 +748,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const cfg = CARD_BUILDERS[type];
     if (!cfg) return;
     activeCardEdit = { type, range };
-    $('card-modal-title').textContent = range ? `编辑「${cfg.title}」` : `插入「${cfg.title}」`;
-    $('card-modal-submit').textContent = range ? '保存修改' : '插入';
+    $('card-modal-title').textContent = range ? t('ui.editCompTitle', { title: cfg.title }) : t('ui.insertCompTitle', { title: cfg.title });
+    $('card-modal-submit').textContent = range ? t('ui.saveEdit') : t('ui.insertBtn');
     $('delete-card-modal')?.classList.toggle('hidden', !range);
     $('card-builder-fields').innerHTML = cfg.fields
       .map((f) => {
@@ -1087,7 +1087,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     clearTimeout(previewDebounceTimer);
     previewDebounceTimer = 0;
     const md = getEditorValue();
-    const title = $('title-input').value || '未命名文章';
+    const title = $('title-input').value || t('editor.untitled');
     const desc = $('meta-description').value || '';
     const cover = $('meta-cover').value || '';
 
@@ -1182,7 +1182,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           e.stopPropagation();
           const range = findNthHtmlBlock(getEditorValue(), cfg.tag, cfg.cls, idx);
           if (!range) {
-            setStatus('未能在源码中定位该组件，请在左侧直接编辑');
+            setStatus(t('ui.compNotFound'));
             return;
           }
           openCardBuilder(type, cfg.extract(node), range);
@@ -1283,7 +1283,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     await loadPosts(true);
     if (!current || workspace !== state.workspaceDir || current !== state.current) return;
     if (state.dirty || state.saving) {
-      setStatus('工作区已更新，已保留编辑内容。保存前请核对磁盘上的文章。');
+      setStatus(t('ui.wsUpdatedKeep'));
       return;
     }
     if (state.posts.some(p => p.filename === current.filename)) await openPost(current.filename, true);
@@ -1336,9 +1336,16 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     workspaceMenuRequest++;
     activeFloatingMenu?.remove();
     activeFloatingMenu = null;
+    if (menuAnchor) {
+      menuAnchor.classList.remove('is-open');
+      menuAnchor.setAttribute('aria-expanded', 'false');
+    }
     if (focus) menuAnchor?.focus({ preventScroll: true });
     menuAnchor = null;
-    document.querySelectorAll('.cselect-trigger.is-open').forEach((el) => el.classList.remove('is-open'));
+    document.querySelectorAll('.cselect-trigger.is-open, [aria-expanded="true"].is-open').forEach((el) => {
+      el.classList.remove('is-open');
+      el.setAttribute('aria-expanded', 'false');
+    });
   }
 
   function placePopup(menu, anchor, alignRight = false, limit = Infinity) {
@@ -1358,6 +1365,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     document.body.appendChild(menu);
     activeFloatingMenu = menu;
     menuAnchor = anchor;
+    anchor?.classList.add('is-open');
+    anchor?.setAttribute('aria-expanded', 'true');
     placePopup(menu, anchor, right, limit);
     const selected = menu.querySelector('.is-selected') || menu.querySelector('button');
     selected?.focus({ preventScroll: true });
@@ -1369,6 +1378,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     for (const [panel, trigger] of Object.entries(panels)) {
       if (focus && !$(panel).classList.contains('hidden')) $(trigger).focus();
       $(panel).classList.add('hidden');
+      $(trigger).classList.remove('is-open');
       $(trigger).setAttribute('aria-expanded', 'false');
     }
   }
@@ -1381,6 +1391,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const anchor = $(panels[id]);
     $(id).classList.remove('hidden');
     $(id).scrollTop = 0;
+    anchor.classList.add('is-open');
     anchor.setAttribute('aria-expanded', 'true');
     placePopup($(id), anchor, id === 'meta-panel');
     $(id).querySelector('button, input')?.focus({ preventScroll: true });
@@ -1396,7 +1407,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       'toggle-draft': 'M13 3H5v18h14v-6M10 13l9-9 2 2-9 9-3 1z',
       delete: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7',
     };
-    return `<svg class="ui-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[action]}"/></svg>`;
+    const extraCls = action === 'chevron' ? ' dropdown-arrow' : '';
+    return `<svg class="ui-ico${extraCls}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[action]}"/></svg>`;
   }
 
   function formatLines(kind) {
@@ -1709,18 +1721,20 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     const sel = $('meta-cover');
     const prev = sel.value;
-    sel.innerHTML = `<option value="">（无封面图）</option>` + state.images.map((img) => `<option value="${escapeHtml(img)}">${escapeHtml(img)}</option>`).join('');
+    sel.innerHTML = `<option value="">${escapeHtml(t('meta.noCover'))}</option>` + state.images.map((img) => `<option value="${escapeHtml(img)}">${escapeHtml(img)}</option>`).join('');
     setSelectValue('meta-cover', prev);
 
     const totalKB = state.imageDetails.reduce((s, i) => s + i.sizeKB, 0);
     const unusedCount = state.imageDetails.filter((i) => i.usedBy.length === 0).length;
-    $('media-summary').textContent = `共 ${state.imageDetails.length} 张图片，总计 ${totalKB} KB${unusedCount ? `（其中 ${unusedCount} 张未引用）` : ''}`;
+    $('media-summary').textContent = unusedCount
+      ? t('media.summaryUnused', { n: state.imageDetails.length, kb: totalKB, u: unusedCount })
+      : t('media.summary', { n: state.imageDetails.length, kb: totalKB });
 
     $('media-grid').innerHTML = state.imageDetails
       .map((img) => {
         const usageHtml = img.usedBy.length
-          ? `<span class="pill pill-pub">已引用 ${img.usedBy.length}</span> <span>${escapeHtml(img.usedBy.join(' · '))}</span>`
-          : `<span class="pill pill-unused">未引用</span> <span>可清理</span>`;
+          ? `<span class="pill pill-pub">${escapeHtml(t('media.usedCount', { n: img.usedBy.length }))}</span> <span>${escapeHtml(img.usedBy.join(' · '))}</span>`
+          : `<span class="pill pill-unused">${escapeHtml(t('media.unused'))}</span> <span>${escapeHtml(t('media.cleanable'))}</span>`;
         return `
           <div class="media-card">
             <img class="media-thumb" src="${escapeHtml(img.webPath)}" alt="${escapeHtml(img.filename)}" loading="lazy" />
@@ -1728,8 +1742,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
               <div class="media-name" title="${escapeHtml(img.filename)}">${escapeHtml(img.filename)} · ${img.sizeKB} KB</div>
               <div class="media-usage">${usageHtml}</div>
               <div class="media-actions">
-                <button class="btn btn-soft" style="flex:1;" data-copy-md="${escapeHtml(img.markdown)}">复制链接</button>
-                <button class="btn btn-danger" data-del-img="${escapeHtml(img.filename)}">删除</button>
+                <button class="btn btn-soft" style="flex:1;" data-copy-md="${escapeHtml(img.markdown)}">${escapeHtml(t('media.copyLink'))}</button>
+                <button class="btn btn-danger" data-del-img="${escapeHtml(img.filename)}">${escapeHtml(t('common.delete'))}</button>
               </div>
             </div>
           </div>`;
@@ -1739,7 +1753,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('media-grid').querySelectorAll('[data-copy-md]').forEach((b) =>
       b.addEventListener('click', async () => {
         await navigator.clipboard.writeText(b.dataset.copyMd);
-        setStatus(`已复制：${b.dataset.copyMd}`);
+        setStatus(t('media.copied', { md: b.dataset.copyMd }));
       })
     );
     $('media-grid').querySelectorAll('[data-del-img]').forEach((b) =>
@@ -1770,7 +1784,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (insertIntoEditor) insertAtCursor(`\n${res.markdown}\n`);
     await loadImages();
     await refreshGitBadge();
-    setStatus(`🖼️ 压缩入库成功：${res.beforeKB}KB → ${res.afterKB}KB`);
+    setStatus(t('media.compressed', { before: res.beforeKB, after: res.afterKB }));
   }
 
   function openCoverPicker() {
@@ -1805,7 +1819,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
             <div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f.url)}</div>
             <div style="font-size:12px;margin-top:3px;">${escapeHtml(f.description || '')}</div>
           </div>
-          <button class="btn btn-danger" data-del-friend="${idx}">删除</button>
+          <button class="btn btn-danger" data-del-friend="${idx}">${escapeHtml(t('common.delete'))}</button>
         </div>`)
       .join('') || `<div class="muted empty-message">${t('ui.noFriends')}</div>`;
 
@@ -1836,7 +1850,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   function renderDiffHtml(diffText) {
-    if (!diffText) return `<div class="muted" style="padding:16px;">（无内容差异）</div>`;
+    if (!diffText) return `<div class="muted" style="padding:16px;">${escapeHtml(t('ui.diffNoChanges'))}</div>`;
     return diffText
       .split(/\r?\n/)
       .map((line) => {
@@ -2513,7 +2527,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const models = getConfiguredModels();
     sel.innerHTML = models
       .map((m) => {
-        const label = isReasoningModelId(m) ? `${m} · 思考` : m;
+        const label = isReasoningModelId(m) ? `${m} · ${t('ai.reasonTag')}` : m;
         return `<option value="${escapeHtml(m)}">${escapeHtml(label)}</option>`;
       })
       .join('');
@@ -2536,7 +2550,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const statusEl = $('ai-models-status');
     const btn = $('ai-refresh-models-btn');
     if (btn) btn.disabled = true;
-    if (statusEl && manual) statusEl.textContent = '正在从接口自动读取模型列表...';
+    if (statusEl && manual) statusEl.textContent = t('ai.modelsLoading');
     try {
       const res = await api(`/api/ai/models?provider=${encodeURIComponent(provider)}&baseUrl=${encodeURIComponent(baseUrl)}`);
       if (request !== modelRequest) return;
@@ -2547,18 +2561,20 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         saveAiConfig();
         const reasonCount = res.models.filter((m) => m.reasoning).length;
         if (statusEl) {
-          statusEl.textContent = `已自动读取 ${ids.length} 个可用模型${reasonCount ? `（含 ${reasonCount} 个思考模型）` : ''}`;
+          statusEl.textContent = reasonCount
+            ? t('ai.modelsLoadedReason', { n: ids.length, r: reasonCount })
+            : t('ai.modelsLoaded', { n: ids.length });
         }
-        if (manual) setStatus(`已自动读取 ${ids.length} 个模型`);
+        if (manual) setStatus(t('ai.modelsToast', { n: ids.length }));
         return true;
       } else if (res.needsKey) {
-        if (statusEl) statusEl.textContent = '配置 .env.local 密钥后可自动读取 DeepSeek 模型列表';
+        if (statusEl) statusEl.textContent = t('ai.modelsNeedKey');
       } else {
-        if (statusEl) statusEl.textContent = '未获取到线上模型，已保留当前列表';
+        if (statusEl) statusEl.textContent = t('ai.modelsEmpty');
       }
     } catch (err) {
       if (request !== modelRequest) return;
-      if (statusEl) statusEl.textContent = manual ? `读取失败：${err.message}` : '使用默认/已保存的模型列表（可点右侧自动读取）';
+      if (statusEl) statusEl.textContent = manual ? t('ai.modelsFailed', { err: err.message }) : t('ai.modelsSavedHint');
     } finally {
       if (btn && request === modelRequest) btn.disabled = false;
     }
@@ -2631,20 +2647,20 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   async function detectOllama() {
-    if ($('ollama-status')) $('ollama-status').textContent = '检测本地 Ollama...';
+    if ($('ollama-status')) $('ollama-status').textContent = t('ai.ollamaChecking');
     try {
       const res = await api(`/api/ai/ollama/status?baseUrl=${encodeURIComponent($('ai-base-url').value)}`);
       if ($('ollama-status')) {
         $('ollama-status').textContent = res.online
-          ? `在线，已发现模型：${res.models.join(', ') || '无'}`
-          : '未检测到本地 Ollama 服务';
+          ? t('ai.ollamaOnline', { models: res.models.join(', ') || t('ai.ollamaNone') })
+          : t('ai.ollamaOffline');
       }
       if (res.online && res.models.length && $('ai-models-list')) {
         $('ai-models-list').value = res.models.join(', ');
         saveAiConfig();
       }
     } catch {
-      if ($('ollama-status')) $('ollama-status').textContent = '未检测到本地 Ollama 服务';
+      if ($('ollama-status')) $('ollama-status').textContent = t('ai.ollamaOffline');
     }
   }
 
@@ -2652,7 +2668,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const titleEl = $('ai-doc-title');
     const previewEl = $('ai-preview-content');
     if (!previewEl) return;
-    if (titleEl) titleEl.textContent = $('title-input')?.value || state.current?.filename || '未打开文章';
+    if (titleEl) titleEl.textContent = $('title-input')?.value || state.current?.filename || t('editor.noDoc');
     const md = getEditorValue();
     previewEl.innerHTML = renderMarkdown(md, false).html;
   }
@@ -2663,7 +2679,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const txt = $('ai-quote-text');
     if (!bar || !txt) return;
     if (target && target.text) {
-      txt.textContent = `已引用片段（${target.text.length} 字）：${target.text.slice(0, 56)}${target.text.length > 56 ? '...' : ''}`;
+      const snippet = `${target.text.slice(0, 56)}${target.text.length > 56 ? '...' : ''}`;
+      txt.textContent = t('ai.quotedBar', { n: target.text.length, text: snippet });
       bar.classList.remove('hidden');
     } else {
       bar.classList.add('hidden');
@@ -2676,8 +2693,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (!state.chatMessages.length) {
       host.innerHTML = `
         <div class="ai-welcome">
-          <h3>AI 写作对话</h3>
-          <p class="muted">左侧可随时划词引用文章片段，支持思考模型与推理强度切换。</p>
+          <h3>${escapeHtml(t('ai.title'))}</h3>
+          <p class="muted">${escapeHtml(t('ai.welcomeDesc'))}</p>
         </div>`;
       return;
     }
@@ -2687,19 +2704,19 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           return `<div class="chat-msg is-user"><div class="chat-bubble">${escapeHtml(m.display || m.content)}</div></div>`;
         }
         const reasoningHtml = m.reasoning
-          ? `<details class="ai-thinking"><summary>思考过程</summary><div class="ai-thinking-body">${escapeHtml(m.reasoning)}</div></details>`
+          ? `<details class="ai-thinking"><summary>${escapeHtml(t('ai.thinking'))}</summary><div class="ai-thinking-body">${escapeHtml(m.reasoning)}</div></details>`
           : '';
         const rendered = window.marked ? window.marked.parse(m.content || '', { breaks: true, gfm: true }) : escapeHtml(m.content || '');
         const actions = m.loading
           ? ''
           : `<div class="chat-actions">
-              <button type="button" class="btn btn-soft" data-chat-insert="${idx}">插入光标</button>
-              ${state.lastAiTarget?.range ? `<button type="button" class="btn btn-soft" data-chat-replace="${idx}">替换选中</button>` : ''}
-              <button type="button" class="btn btn-soft" data-chat-copy="${idx}">复制</button>
+              <button type="button" class="btn btn-soft" data-chat-insert="${idx}">${escapeHtml(t('ai.insertCursor'))}</button>
+              ${state.lastAiTarget?.range ? `<button type="button" class="btn btn-soft" data-chat-replace="${idx}">${escapeHtml(t('ai.replaceSel'))}</button>` : ''}
+              <button type="button" class="btn btn-soft" data-chat-copy="${idx}">${escapeHtml(t('ai.copy'))}</button>
             </div>`;
         return `
           <div class="chat-msg is-ai">
-            <div class="chat-bubble">${reasoningHtml}${m.loading ? '<span class="muted">正在思考中...</span>' : rendered}</div>
+            <div class="chat-bubble">${reasoningHtml}${m.loading ? `<span class="muted">${escapeHtml(t('ai.thinkingNow'))}</span>` : rendered}</div>
             ${actions}
           </div>`;
       })
@@ -2710,7 +2727,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         const msg = state.chatMessages[Number(b.dataset.chatInsert)];
         if (msg?.content) {
           insertAtCursor(`\n${msg.content}\n`);
-          setStatus('已插入到写作台光标处');
+          setStatus(t('ai.inserted'));
         }
       })
     );
@@ -2721,7 +2738,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           replaceSourceRange(state.lastAiTarget.range.start, state.lastAiTarget.range.end, msg.content);
           setAiQuote(null);
           syncAiPreviewPane();
-          setStatus('已用 AI 回复替换选中原文');
+          setStatus(t('ai.replaced'));
         }
       })
     );
@@ -2730,7 +2747,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         const msg = state.chatMessages[Number(b.dataset.chatCopy)];
         if (msg?.content) {
           await navigator.clipboard.writeText(msg.content);
-          setStatus('已复制到剪贴板');
+          setStatus(t('ai.copied'));
         }
       })
     );
@@ -2807,9 +2824,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const wrapped = INLINE_FORMATS[fmtKey](activeSelection.text);
     if (activeSelection.range) {
       replaceSourceRange(activeSelection.range.start, activeSelection.range.end, wrapped);
-      setStatus('✅ 已应用选中文本样式');
+      setStatus(t('ai.styleApplied'));
     } else {
-      setStatus('⚠️ 预览选区跨越多段 HTML，请在左侧编辑区选中后操作');
+      setStatus(t('ai.multiSpanWarn'));
     }
     hideSelectionBubble();
     window.getSelection()?.removeAllRanges();
@@ -2883,12 +2900,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       });
       state.lastAiReply = reply || '';
       aiPlaceholder.loading = false;
-      aiPlaceholder.content = reply || '（无返回内容）';
+      aiPlaceholder.content = reply || t('ai.noReply');
       aiPlaceholder.reasoning = reasoning || '';
       renderAiChatStream();
     } catch (err) {
       aiPlaceholder.loading = false;
-      aiPlaceholder.content = `请求失败：${err.message}`;
+      aiPlaceholder.content = t('ai.reqFailed', { err: err.message });
       renderAiChatStream();
     } finally {
       $('ai-send-btn').disabled = false;
@@ -3135,35 +3152,138 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (cmEditor) setTimeout(() => cmEditor.refresh(), 30);
   }
 
-  function applyFontPreferences() {
-    let prefs = {};
-    try { prefs = JSON.parse(localStorage.getItem('hoshino-studio-fonts') || '{}'); } catch {}
-    const gEn = prefs.globalEn || '"Google Sans", "Segoe UI"';
-    const gZh = prefs.globalZh || '"PingFang SC", "Hiragino Sans GB", "MiSans", "Microsoft YaHei UI"';
-    const uiEn = prefs.uiEn || gEn;
-    const uiZh = prefs.uiZh || gZh;
-    const pvEn = prefs.pvEn || gEn;
-    const pvZh = prefs.pvZh || gZh;
-    const edEn = prefs.edEn || '"JetBrains Mono", "Cascadia Code", "Consolas"';
-    const edZh = prefs.edZh || gZh;
+  const FONT_UNICODE_LATIN = 'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD';
+  const FONT_UNICODE_CJK = 'U+2E80-2FFF, U+3000-303F, U+31C0-31EF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF';
+  const FONT_GENERICS = new Set(['sans-serif', 'serif', 'monospace', 'system-ui', '-apple-system', 'blinkmacsystemfont', 'ui-sans-serif', 'ui-monospace']);
+  const DEFAULT_GLOBAL_EN = "'Google Sans', 'Segoe UI'";
+  const DEFAULT_GLOBAL_ZH = "'MiSans'";
+  const DEFAULT_EDITOR_EN = "'JetBrains Mono'";
+  const DEFAULT_EDITOR_ZH = "'MiSans'";
 
-    document.documentElement.style.setProperty('--font-ui', `${uiEn}, ${uiZh}, sans-serif`);
-    document.documentElement.style.setProperty('--font-preview', `${pvEn}, ${pvZh}, sans-serif`);
-    document.documentElement.style.setProperty('--font-editor', `${edEn}, ${edZh}, monospace`);
+  let fontAvailabilityCache = null;
 
-    if ($('font-global-en')) $('font-global-en').value = prefs.globalEn || '';
-    if ($('font-global-zh')) $('font-global-zh').value = prefs.globalZh || '';
-    if ($('font-ui-en')) $('font-ui-en').value = prefs.uiEn || '';
-    if ($('font-ui-zh')) $('font-ui-zh').value = prefs.uiZh || '';
-    if ($('font-preview-en')) $('font-preview-en').value = prefs.pvEn || '';
-    if ($('font-preview-zh')) $('font-preview-zh').value = prefs.pvZh || '';
-    if ($('font-editor-en')) $('font-editor-en').value = prefs.edEn || '';
-    if ($('font-editor-zh')) $('font-editor-zh').value = prefs.edZh || '';
-    syncAllCustomSelects();
+  function parseFontFamilies(stackStr) {
+    return String(stackStr || '')
+      .split(',')
+      .map((s) => s.trim().replace(/^['"]+|['"]+$/g, '').trim())
+      .filter((name) => name && !FONT_GENERICS.has(name.toLowerCase()));
   }
 
-  function saveFontPreferences() {
-    const prefs = {
+  function isWebFontDeclared(family) {
+    if (!family || !document.fonts) return false;
+    const target = family.toLowerCase();
+    for (const face of document.fonts) {
+      const name = String(face.family || '').replace(/^['"]+|['"]+$/g, '').trim().toLowerCase();
+      if (name === target) return true;
+    }
+    return false;
+  }
+
+  function probeSingleFont(family, isCjk) {
+    if (!family) return false;
+    if (family.toLowerCase() === 'misans' && isWebFontDeclared('MiSans')) return true;
+    try {
+      const canvas = probeSingleFont.canvas || (probeSingleFont.canvas = document.createElement('canvas'));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return true;
+      const sample = isCjk ? '星野博客永字八法中文排版测试' : 'mmmmmmmmmmlli10WwGgQq@';
+      const bases = ['monospace', 'sans-serif', 'serif'];
+      const safeName = family.replace(/"/g, '\\"');
+      for (const base of bases) {
+        ctx.font = `48px ${base}`;
+        const baseWidth = ctx.measureText(sample).width;
+        ctx.font = `48px "${safeName}", ${base}`;
+        const testWidth = ctx.measureText(sample).width;
+        if (Math.abs(testWidth - baseWidth) > 0.25) return true;
+      }
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  function isStackAvailable(stackStr, isCjk) {
+    const families = parseFontFamilies(stackStr);
+    if (!families.length) return true;
+    const map = ensureFontAvailabilityDetected();
+    return families.some((f) => map.get(`${isCjk ? 'zh' : 'en'}:${f}`) !== false);
+  }
+
+  function ensureFontAvailabilityDetected(force = false) {
+    if (fontAvailabilityCache && !force) return fontAvailabilityCache;
+    const cache = new Map();
+    document.querySelectorAll('.font-pair select').forEach((sel) => {
+      const isCjk = sel.id.endsWith('-zh');
+      Array.from(sel.options).forEach((opt) => {
+        if (!opt.value) {
+          opt.dataset.unavailable = '0';
+          return;
+        }
+        const families = parseFontFamilies(opt.value);
+        let available = false;
+        for (const fam of families) {
+          const key = `${isCjk ? 'zh' : 'en'}:${fam}`;
+          if (!cache.has(key)) cache.set(key, probeSingleFont(fam, isCjk));
+          if (cache.get(key)) available = true;
+        }
+        opt.dataset.unavailable = available ? '0' : '1';
+      });
+    });
+    fontAvailabilityCache = cache;
+    return cache;
+  }
+
+  function buildWeightFaceRules(alias, families, unicodeRange, fallbackFamilies = []) {
+    const all = [...new Set([...families, ...fallbackFamilies])];
+    if (!all.length) return '';
+    const weights = [
+      { w: 400, suffixes: [' Regular', ''] },
+      { w: 500, suffixes: [' Medium', ' Regular', ''] },
+      { w: 600, suffixes: [' SemiBold', ' Semibold', ' Medium', ' Bold', ''] },
+      { w: 700, suffixes: [' Bold', ' SemiBold', ''] },
+    ];
+    return weights.map(({ w, suffixes }) => {
+      const srcs = [];
+      for (const fam of all) {
+        const clean = fam.replace(/"/g, '\\"');
+        for (const suf of suffixes) {
+          const candidate = `${clean}${suf}`;
+          if (!srcs.includes(`local("${candidate}")`)) srcs.push(`local("${candidate}")`);
+        }
+      }
+      return `@font-face{font-family:"${alias}";src:${srcs.join(',')};font-weight:${w};font-style:normal;unicode-range:${unicodeRange};font-display:swap;}`;
+    }).join('\n');
+  }
+
+  function injectUnicodeFontFaces({ uiEn, uiZh, pvEn, pvZh, edEn, edZh }) {
+    let styleEl = $('studio-font-faces');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'studio-font-faces';
+      document.head.appendChild(styleEl);
+    }
+    const rules = [
+      buildWeightFaceRules('StudioUiLatin', parseFontFamilies(uiEn), FONT_UNICODE_LATIN, ['Google Sans', 'Segoe UI']),
+      buildWeightFaceRules('StudioUiCJK', parseFontFamilies(uiZh), FONT_UNICODE_CJK, ['MiSans']),
+      buildWeightFaceRules('StudioPreviewLatin', parseFontFamilies(pvEn), FONT_UNICODE_LATIN, ['Google Sans', 'Segoe UI']),
+      buildWeightFaceRules('StudioPreviewCJK', parseFontFamilies(pvZh), FONT_UNICODE_CJK, ['MiSans']),
+      buildWeightFaceRules('StudioEditorLatin', parseFontFamilies(edEn), FONT_UNICODE_LATIN, ['JetBrains Mono', 'Cascadia Code', 'Consolas']),
+      buildWeightFaceRules('StudioEditorCJK', parseFontFamilies(edZh), FONT_UNICODE_CJK, ['MiSans']),
+    ].filter(Boolean);
+    styleEl.textContent = rules.join('\n');
+  }
+
+  function buildIsolatedStack(latinAlias, cjkAlias, zhRaw, generic) {
+    const zhFams = parseFontFamilies(zhRaw);
+    const hasExplicitNonMiSans = zhFams.length && !zhFams.every((f) => f.toLowerCase() === 'misans');
+    const cjkTail = hasExplicitNonMiSans
+      ? `"${cjkAlias}", ${zhFams.map((f) => `"${f}"`).join(', ')}, "MiSans"`
+      : `"${cjkAlias}", "MiSans"`;
+    return `"${latinAlias}", ${cjkTail}, ${generic}`;
+  }
+
+  function readFontFormState() {
+    return {
       globalEn: $('font-global-en')?.value || '',
       globalZh: $('font-global-zh')?.value || '',
       uiEn: $('font-ui-en')?.value || '',
@@ -3173,8 +3293,73 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       edEn: $('font-editor-en')?.value || '',
       edZh: $('font-editor-zh')?.value || '',
     };
-    localStorage.setItem('hoshino-studio-fonts', JSON.stringify(prefs));
+  }
+
+  function updateFontLivePreview(resolved) {
+    const labelOf = (stack, fallback) => parseFontFamilies(stack)[0] || fallback;
+    const latinEl = $('font-live-latin-name');
+    const cjkEl = $('font-live-cjk-name');
+    const codeEl = $('font-live-code-name');
+    if (!latinEl && !cjkEl && !codeEl) return;
+    const detected = Boolean(fontAvailabilityCache);
+    if (latinEl) {
+      const ok = !detected || isStackAvailable(resolved.uiEn, false);
+      const name = parseFontFamilies(resolved.uiEn).join(' / ') || 'Google Sans / Segoe UI';
+      latinEl.textContent = ok ? name : `${name}${t('font.fallbackWarn')}`;
+      latinEl.classList.toggle('is-fallback', !ok);
+    }
+    if (cjkEl) {
+      const ok = !detected || isStackAvailable(resolved.uiZh, true);
+      const name = labelOf(resolved.uiZh, 'MiSans');
+      cjkEl.textContent = ok ? name : `${name}${t('font.fallbackWarn')}`;
+      cjkEl.classList.toggle('is-fallback', !ok);
+    }
+    if (codeEl) {
+      const okEn = !detected || isStackAvailable(resolved.edEn, false);
+      const okZh = !detected || isStackAvailable(resolved.edZh, true);
+      const text = `${labelOf(resolved.edEn, 'JetBrains Mono')} + ${labelOf(resolved.edZh, 'MiSans')}`;
+      codeEl.textContent = okEn && okZh ? text : `${text}${t('font.fallbackWarn')}`;
+      codeEl.classList.toggle('is-fallback', !(okEn && okZh));
+    }
+  }
+
+  function applyFontPreferences() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('hoshino-studio-fonts') || '{}'); } catch {}
+    const gEn = saved.globalEn || DEFAULT_GLOBAL_EN;
+    const gZh = saved.globalZh || DEFAULT_GLOBAL_ZH;
+    const uiEn = saved.uiEn || gEn;
+    const uiZh = saved.uiZh || gZh;
+    const pvEn = saved.pvEn || gEn;
+    const pvZh = saved.pvZh || gZh;
+    const edEn = saved.edEn || DEFAULT_EDITOR_EN;
+    const edZh = saved.edZh || DEFAULT_EDITOR_ZH;
+
+    const resolved = { uiEn, uiZh, pvEn, pvZh, edEn, edZh };
+    injectUnicodeFontFaces(resolved);
+
+    document.documentElement.style.setProperty('--font-ui', buildIsolatedStack('StudioUiLatin', 'StudioUiCJK', uiZh, 'sans-serif'));
+    document.documentElement.style.setProperty('--font-preview', buildIsolatedStack('StudioPreviewLatin', 'StudioPreviewCJK', pvZh, 'sans-serif'));
+    document.documentElement.style.setProperty('--font-editor', buildIsolatedStack('StudioEditorLatin', 'StudioEditorCJK', edZh, 'monospace'));
+
+    if ($('font-global-en')) $('font-global-en').value = saved.globalEn || '';
+    if ($('font-global-zh')) $('font-global-zh').value = saved.globalZh || '';
+    if ($('font-ui-en')) $('font-ui-en').value = saved.uiEn || '';
+    if ($('font-ui-zh')) $('font-ui-zh').value = saved.uiZh || '';
+    if ($('font-preview-en')) $('font-preview-en').value = saved.pvEn || '';
+    if ($('font-preview-zh')) $('font-preview-zh').value = saved.pvZh || '';
+    if ($('font-editor-en')) $('font-editor-en').value = saved.edEn || '';
+    if ($('font-editor-zh')) $('font-editor-zh').value = saved.edZh || '';
+    updateFontLivePreview(resolved);
+    syncAllCustomSelects();
+    if (cmEditor) setTimeout(() => cmEditor.refresh(), 30);
+  }
+
+  function saveFontPreferences(shouldPersist = true) {
+    const fontPrefs = readFontFormState();
+    localStorage.setItem('hoshino-studio-fonts', JSON.stringify(fontPrefs));
     applyFontPreferences();
+    if (shouldPersist) persistPreferences();
   }
 
   // ---------- FlClash 风格自定义玻璃下拉菜单（全局替换原生蓝底 Select） ----------
@@ -3185,7 +3370,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (!entry) return;
     const opt = selectEl.options[selectEl.selectedIndex];
     entry.wrap.dataset.value = selectEl.value;
-    entry.labelEl.textContent = opt ? opt.textContent : '请选择';
+    entry.labelEl.textContent = opt ? opt.textContent : t('ui.selectPlaceholder');
   }
 
   function syncAllCustomSelects() {
@@ -3207,6 +3392,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     const trigger = document.createElement('button');
     trigger.type = 'button';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
     if (selectEl.id === 'article-state') trigger.dataset.tip = t('ui.folderState');
     if (selectEl.hasAttribute('aria-label')) trigger.setAttribute('aria-label', selectEl.getAttribute('aria-label'));
     trigger.className = 'cselect-trigger';
@@ -3226,6 +3413,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       const alreadyOpen = trigger.classList.contains('is-open');
       closeFloatingMenu();
       if (alreadyOpen) return;
+      if (selectEl.closest('.font-pair')) ensureFontAvailabilityDetected();
 
       trigger.classList.add('is-open');
       const rect = trigger.getBoundingClientRect();
@@ -3236,11 +3424,15 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       menu.style.overflowY = 'auto';
 
       const appendOption = (opt) => {
+        const unavailable = opt.dataset.unavailable === '1';
+        const isSelected = opt.value === selectEl.value;
         const item = document.createElement('button');
         item.type = 'button';
-        item.className = `floating-menu-item ${opt.value === selectEl.value ? 'is-selected' : ''}`;
-        item.innerHTML = `<span>${escapeHtml(opt.textContent)}</span>${opt.value === selectEl.value ? '<span>✓</span>' : ''}`;
+        item.className = `floating-menu-item${isSelected ? ' is-selected' : ''}${unavailable ? ' is-unavailable' : ''}`;
+        if (unavailable && !isSelected) item.disabled = true;
+        item.innerHTML = `<span>${escapeHtml(opt.textContent)}</span>${unavailable ? `<span class="font-unavail-tag">${escapeHtml(t('font.unavailable'))}</span>` : ''}${isSelected ? '<span>✓</span>' : ''}`;
         item.addEventListener('click', () => {
+          if (unavailable && !isSelected) return;
           selectEl.value = opt.value;
           syncCustomSelectLabel(selectEl);
           closeFloatingMenu(true);
@@ -3361,40 +3553,40 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           .map((w) => {
             const isActive = w.id === state.activeWorkspaceId;
             const dotCls = w.valid ? '' : 'is-warn';
-            const dotTip = w.valid ? '有效 Astro 博客工作区' : '普通目录（未检测到 Astro 博客结构）';
+            const dotTip = t(w.valid ? 'ws.validTip' : 'ws.plainTip');
             return `
               <div class="ws-drop-row ${isActive ? 'is-active' : ''}" data-ws-drop-pick="${escapeHtml(w.id)}">
                 <div class="ws-drop-main">
-                  <span class="ws-status-dot ${dotCls}" data-tip="${dotTip}"></span>
+                  <span class="ws-status-dot ${dotCls}" data-tip="${escapeHtml(dotTip)}"></span>
                   <div class="ws-drop-text">
                     <span class="ws-drop-name">${escapeHtml(w.name)}</span>
                     <span class="ws-drop-path">${escapeHtml(w.dir)}</span>
                   </div>
                 </div>
                 <div class="ws-drop-icons">
-                  <button type="button" class="ws-drop-ico-btn" data-ws-drop-rename="${escapeHtml(w.id)}" data-tip="重命名">
+                  <button type="button" class="ws-drop-ico-btn" data-ws-drop-rename="${escapeHtml(w.id)}" data-tip="${escapeHtml(t('ws.rename'))}">
                     <svg class="ui-ico" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                   </button>
-                  <button type="button" class="ws-drop-ico-btn" data-ws-drop-open="${escapeHtml(w.dir)}" data-tip="打开目录">
+                  <button type="button" class="ws-drop-ico-btn" data-ws-drop-open="${escapeHtml(w.dir)}" data-tip="${escapeHtml(t('ws.openDir'))}">
                     <svg class="ui-ico" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
                   </button>
-                  <button type="button" class="ws-drop-ico-btn is-danger" data-ws-drop-remove="${escapeHtml(w.id)}" data-tip="从列表移除">
+                  <button type="button" class="ws-drop-ico-btn is-danger" data-ws-drop-remove="${escapeHtml(w.id)}" data-tip="${escapeHtml(t('ws.removeList'))}">
                     <svg class="ui-ico" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
                   </button>
                 </div>
               </div>`;
           })
           .join('')
-      : `<div class="muted" style="padding:10px;text-align:center;">暂无已保存的工作区</div>`;
+      : `<div class="muted" style="padding:10px;text-align:center;">${escapeHtml(t('ws.noneSaved'))}</div>`;
 
     menu.innerHTML = `
-      <div class="ws-drop-header">工作区列表</div>
+      <div class="ws-drop-header">${escapeHtml(t('ws.listTitle'))}</div>
       ${rowsHtml}
       <div class="ws-drop-divider"></div>
       <button type="button" class="floating-menu-item" id="ws-drop-add-btn">
         <span style="display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--studio-accent);">
           <svg class="ui-ico" style="width:15px;height:15px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          添加新工作区
+          ${escapeHtml(t('ws.addNew'))}
         </span>
       </button>`;
 
@@ -3689,6 +3881,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     document.querySelectorAll('[data-set-theme]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.setTheme === (isDark ? 'dark' : 'light'));
     });
+    window.hoshinoDesktop?.setTitleBarTheme?.(isDark);
     applyFlClashColorScheme();
   }
 
@@ -3697,7 +3890,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (!btn) return;
     btn.classList.toggle('is-pinned', Boolean(isPinned));
     btn.innerHTML = isPinned ? ICON_SVG.pinOn : ICON_SVG.pinOff;
-    btn.setAttribute('data-tip', isPinned ? '取消置顶' : '窗口置顶');
+    btn.setAttribute('data-tip', t(isPinned ? 'top.unpinTip' : 'top.pinTip'));
   }
 
   function setEditorMode(mode) {
@@ -3765,7 +3958,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const current = state.workspaces.find(w => w.id === state.activeWorkspaceId);
     $('about-context').textContent = t('pref.context', { name:current?.name || '—', n:state.workspaces.length });
     if (!state.workspaces.length) {
-      host.innerHTML = `<div class="settings-row"><span class="muted">尚未添加工作区，请点击下方按钮添加本地博客目录</span></div>`;
+      host.innerHTML = `<div class="settings-row"><span class="muted">${escapeHtml(t('ws.emptySettings'))}</span></div>`;
       return;
     }
     host.innerHTML = state.workspaces
@@ -3819,6 +4012,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   function persistPreferences() {
     prefs = preferences({ ...prefs,
       fonts: [...document.querySelectorAll('.font-pair select')].map(el => el.selectedIndex),
+      fontMap: readFontFormState(),
       accent: localStorage.getItem('hoshino-studio-accent') || prefs.accent,
       theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
       style: localStorage.getItem('hoshino-studio-color-style') || 'soft',
@@ -3893,11 +4087,17 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     }
     document.documentElement.classList.toggle('dark', theme === 'dark');
     window.hoshinoI18n.setLang(lang);
-    document.querySelectorAll('.font-pair select').forEach((select,i) => {
-      const index = prefs.fonts[i];
-      if (Number.isInteger(index) && index < select.length) select.selectedIndex = index;
-    });
-    if (prefs.fonts.length) saveFontPreferences();
+    const hasFontMap = prefs.fontMap && Object.keys(prefs.fontMap).length > 0;
+    if (hasFontMap) {
+      localStorage.setItem('hoshino-studio-fonts', JSON.stringify(prefs.fontMap));
+      applyFontPreferences();
+    } else if (prefs.fonts.length) {
+      document.querySelectorAll('.font-pair select').forEach((select, i) => {
+        const index = prefs.fonts[i];
+        if (Number.isInteger(index) && index < select.length) select.selectedIndex = index;
+      });
+      saveFontPreferences(false);
+    }
   }
 
   function initSettings() {
@@ -4033,6 +4233,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   async function renderSettingsView() {
     if ($('setting-lang') && window.hoshinoI18n) $('setting-lang').value = window.hoshinoI18n.getLang();
     syncThemeIcons();
+    ensureFontAvailabilityDetected();
     applyFontPreferences();
     await Promise.all([renderSettingsWorkspaces(), loadAiEnvStatus(), refreshIdentity()]);
   }
@@ -4045,7 +4246,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const collapsed = innerWidth < 1280 || localStorage.getItem('hoshino-studio-rail-collapsed') === '1';
     $('nav-rail').classList.toggle('is-collapsed', collapsed);
     $('nav-rail').classList.remove('is-hover-open');
-    $('rail-toggle-btn').dataset.tip = collapsed ? '展开' : '收起';
+    $('rail-toggle-btn').dataset.tip = t(collapsed ? 'rail.expandTip' : 'rail.collapseTip');
     $('view-editor').classList.toggle('list-closed', localStorage.getItem('hoshino-studio-list-closed') === '1');
     closeDrawer();
     updateRailIndicator();
@@ -4190,6 +4391,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
     window.hoshinoDesktop?.onWindowStateChanged?.((st) => {
       syncPinButton(st.alwaysOnTop);
+      document.documentElement.classList.toggle('is-maximized', Boolean(st.maximized));
+      if (st.nativeTitleBar !== undefined) {
+        document.documentElement.classList.toggle('native-titlebar', Boolean(st.nativeTitleBar));
+      }
     });
 
     $('open-cover-picker').addEventListener('click', openCoverPicker);
@@ -4280,7 +4485,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       } else {
         activeSelection = null;
       }
-      window.hoshinoDesktop.showContextMenu({ hasSelection: Boolean(activeSelection), source: 'preview' });
+      window.hoshinoDesktop.showContextMenu({ hasSelection: Boolean(activeSelection), source: 'preview', lang: window.hoshinoI18n?.getLang() || 'zh-CN' });
     });
 
     // Electron 原生右键菜单回调
@@ -4295,7 +4500,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
             setAiQuote({ range: selCopy.range, text: selCopy.text });
             switchView('ai');
             $('ai-prompt')?.focus();
-            setStatus(`已引用选中片段（${selCopy.text.length} 字）`);
+            setStatus(t('ai.quotedStatus', { n: selCopy.text.length }));
             return;
           }
           const promptMap = {
@@ -4390,10 +4595,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       const html = cfg.render(values);
       if (activeCardEdit.range) {
         replaceSourceRange(activeCardEdit.range.start, activeCardEdit.range.end, html);
-        setStatus(`✅ 已更新「${cfg.title}」`);
+        setStatus(t('ui.compUpdated', { title: cfg.title }));
       } else {
         insertAtCursor(`\n${html}\n`);
-        setStatus(`✨ 已插入「${cfg.title}」`);
+        setStatus(t('ui.compInserted', { title: cfg.title }));
       }
       closeCardModal();
     });
@@ -4443,7 +4648,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       e.target.reset();
       await loadFriends();
       await refreshGitBadge();
-      setStatus('🤝 已添加友链');
+      setStatus(t('ui.friendAdded'));
     });
 
     // 发布与 Git 事件
@@ -4469,18 +4674,18 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         state.historyScope = 'remote';
         state.historyRemoteRef = target;
         updateHistoryScopeButtons(target);
-        setStatus(`正在查看远程分支 ${target} 的提交历史（只读）`);
+        setStatus(t('git.viewingRemote', { target }));
         await showHistory(target);
         return;
       }
 
       try {
-        setStatus(`正在切换到分支 ${target}...`);
+        setStatus(t('git.switchingBranch', { target }));
         await api('/api/git/branches/checkout', { method: 'POST', body: JSON.stringify({ branch: target }) });
         commitDetailCache.clear();
         state.expandedCommitHash = null;
         state.historyScope = 'local';
-        setStatus(`已切换到分支 ${target}`);
+        setStatus(t('git.switchedBranch', { target }));
         await loadPublishCenter();
         await reloadAfterGitChange();
       } catch (err) {
@@ -4498,7 +4703,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         await showHistory(remoteRef);
       } else {
         const remote = $('git-remote-select')?.value || 'origin';
-        setStatus(`当前操作远程仓库：${remote}${remoteRef ? `（追踪分支 ${remoteRef}）` : ''}`);
+        setStatus(remoteRef ? t('git.activeRemoteTrack', { remote, ref: remoteRef }) : t('git.activeRemote', { remote }));
       }
     });
 
@@ -4508,7 +4713,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         if (nextScope === state.historyScope) return;
         const remoteRef = getActiveRemoteRef();
         if (nextScope === 'remote' && !remoteRef) {
-          setStatus('当前远程仓库尚无已同步的远程分支，请先点击「拉取」');
+          setStatus(t('git.noSyncedRemote'));
           return;
         }
         state.historyScope = nextScope;
@@ -4519,13 +4724,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
 
     $('new-branch-btn')?.addEventListener('click', async () => {
-      const name = await askText('请输入新分支名称（例如 feat/new-theme）：');
+      const name = await askText(t('git.newBranchPrompt'));
       if (!name || !name.trim()) return;
       try {
         await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim() }) });
         commitDetailCache.clear();
         state.historyScope = 'local';
-        setStatus(`已创建并切换到分支 ${name.trim()}`);
+        setStatus(t('git.createdBranch', { name: name.trim() }));
         await loadPublishCenter();
       } catch (err) { await showNotice(err.message); }
     });
@@ -4698,7 +4903,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         });
         $('r-url').value = '';
         await loadPublishCenter();
-        setStatus('🔗 Remote 已保存');
+        setStatus(t('ui.remoteSaved'));
       } catch (err) { await showNotice(err.message); }
     });
     $('toggle-vercel-json').addEventListener('change', async (e) => {
@@ -4779,10 +4984,17 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       window.hoshinoI18n?.setLang(e.target.value);
       $('setting-bg-status').textContent = t(document.documentElement.classList.contains('has-custom-bg') ? 'settings.bgCustom' : 'settings.bgDefault');
       loadAiEnvStatus();
+      fetchAvailableModels(false);
       loadDebugConfig();
       syncMaterial();
+      syncAiModelDropdown();
+      applyFontPreferences();
       syncAllCustomSelects();
       renderStartPage();
+      renderAiChatStream();
+      syncAiPreviewPane();
+      syncPinButton($('win-pin-btn')?.classList.contains('is-pinned'));
+      $('rail-toggle-btn').dataset.tip = t($('nav-rail').classList.contains('is-collapsed') ? 'rail.expandTip' : 'rail.collapseTip');
       $('workspace-name').textContent = state.workspaces.find(w => w.id === state.activeWorkspaceId)?.name || t('top.workspace');
       if (state.appVersion && $('settings-about-ver')) {
         $('settings-about-ver').textContent = `v${state.appVersion} · ${t('settings.aboutDesc')}`;
@@ -4792,6 +5004,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       renderEditorPostList();
       if (state.activeView === 'posts') renderPostsDashboard();
       if (state.activeView === 'publish') loadPublishCenter();
+      if (state.activeView === 'media') loadImages();
+      if (state.activeView === 'friends') loadFriends();
+      if (state.activeView === 'settings') renderSettingsWorkspaces();
       $('save-status').textContent = t(state.dirty ? 'ui.unsaved' : 'ui.saved');
     });
 
@@ -4832,7 +5047,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         applyCustomBackground(bgUrl);
         const autoHex = await extractContrastAccentFromImage(bgUrl);
         applyAccentColor(autoHex);
-        setStatus(`已应用自定义背景并提取主题色 ${autoHex}`);
+        setStatus(t('ui.bgApplied', { hex: autoHex }));
       } catch (err) { await showNotice(err.message); }
     });
 
@@ -4851,7 +5066,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('font-scale-reset')?.addEventListener('click', () => applyFontScale(100));
 
     ['font-global-en', 'font-global-zh', 'font-ui-en', 'font-ui-zh', 'font-preview-en', 'font-preview-zh', 'font-editor-en', 'font-editor-zh'].forEach((id) => {
-      $(id)?.addEventListener('change', saveFontPreferences);
+      $(id)?.addEventListener('change', () => saveFontPreferences(true));
     });
 
     $('setting-open-ws-dir')?.addEventListener('click', () => {
@@ -4861,7 +5076,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       try {
         const res = await api('/api/ai/init-env', { method: 'POST' });
         await loadAiEnvStatus();
-        setStatus(res.created ? '已在管理器目录生成 .env.local 模板' : '管理器目录 .env.local 已存在');
+        setStatus(t(res.created ? 'ui.envCreated' : 'ui.envExists'));
         window.hoshinoDesktop?.openPath?.(res.path);
       } catch (err) { await showNotice(err.message); }
     });
@@ -4875,7 +5090,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           body: JSON.stringify({ enabled }),
         });
         applyDebugConfigState(res);
-        setStatus(res.enabled ? `已开启后台调试日志：${res.logDir}` : '已关闭后台调试日志');
+        setStatus(res.enabled ? t('ui.debugOn', { dir: res.logDir }) : t('ui.debugOff'));
       } catch (err) {
         e.target.checked = state.debugEnabled;
         await showNotice(err.message);
@@ -4988,6 +5203,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
   async function init() {
     const startup = await window.hoshinoDesktop?.getWindowState?.();
+    if (startup?.nativeTitleBar) document.documentElement.classList.add('native-titlebar');
+    if (startup?.maximized) document.documentElement.classList.add('is-maximized');
     if (startup?.preferences) restorePrefs(startup.preferences);
     // 清理旧版本可能残留在 localStorage 的大尺寸 Base64 背景图，释放启动解析开销
     if (localStorage.getItem('hoshino-studio-custom-bg')) {
@@ -5025,5 +5242,5 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     syncAllCustomSelects();
   }
 
-  init().catch((err) => setStatus(`初始化失败：${err.message}`));
+  init().catch((err) => setStatus(t('ui.initFailed', { err: err.message })));
 })();
