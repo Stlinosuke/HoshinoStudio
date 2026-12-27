@@ -19,7 +19,7 @@
 - **进程安全隔离**：BrowserWindow 必须启用 `contextIsolation: true`、`nodeIntegration: false`，渲染进程仅通过 `electron/preload.cjs` 暴露的受控 `window.hoshinoDesktop` API 与主进程通信。
 - **动态多工作区原则**：严禁在代码中硬编码单一博客路径（如 `HoshinoHotel`）或个人用户名！所有核心引擎函数必须从当前激活的 `workspaceDir` 动态解析目录，且执行任何文件读写/删除前必须校验目标路径位于 `workspaceDir` 内部（防路径穿越）。
 - **密钥与文章资产保护**：
-  - AI API Key 统一存于**管理器目录的 `.env.local`**（开发期为 `HoshinoStudio-Desktop/.env.local`，已加入 `.gitignore`；打包后为 Electron `userData/.env.local`，并向下兼容读取工作区 `.env.local`），仅存于主进程内存，绝不写入浏览器 `localStorage`，绝不下发给渲染进程。
+  - AI API Key 统一存于**管理器目录的 `.env.local`**（开发期为 `HoshinoStudio-Desktop/.env.local`，已加入 `.gitignore`；打包后为 Electron `userData/.env.local`，不读取博客配置或 `.env`），仅存于主进程内存，绝不写入浏览器 `localStorage`，绝不下发给渲染进程。
   - 修改桌面端代码时，未经明确允许，禁止修改用户工作区 `src/content/posts/` 下的文章资产。
 
 ---
@@ -47,29 +47,38 @@ HoshinoStudio-Desktop/
 │   ├── icon.svg            # 高对比度任务栏图标源图
 │   └── icon.png            # 窗口与任务栏应用图标
 ├── core/                   # 动态多工作区核心引擎（所有函数接收 workspaceDir）
-│   ├── workspace.mjs       # 工作区路径校验、.env.local 读取、Typora 启动
+│   ├── workspace.mjs       # 工作区路径校验、管理器 .env.local 读取、Typora 启动
 │   ├── posts.mjs           # 文章读写 / Front-matter / 字数统计
 │   ├── images.mjs          # sharp 自动压 WebP / 图片引用扫描
 │   ├── friends.mjs         # friends.json 读写
 │   └── git.mjs             # 可视化 Git 分支管理 / 垂直时间线 / Diff / Stage / Commit / Push / Revert / Reset
 ├── server/
 │   └── bridge.mjs          # 内嵌于主进程的 127.0.0.1 本地 HTTP 桥（零外部端口暴露，随机空闲端口）
+├── tests/preview.test.mjs  # 预览源码区间、移动与语法保护回归
 └── renderer/               # FlClash 风格桌面前端，提供柔光、冰晶和磨砂浮层
     ├── assets/logo.svg     # 原创单色镂空应用内品牌图标
     ├── i18n.js             # 简中 / 繁中 / English 多语言字典
     ├── index.html          # 窗口栏、导航、写作台与管理页面
-    ├── studio.css          # 表面层级、浮层材质和 1160 / 1280 px 响应式布局
+    ├── studio.css          # 表面层级、界面材质和 1160 / 1280 px 响应式布局
+    ├── preview.js          # Marked 扩展、KaTeX 渲染与源码区间移动
     └── app.js              # 工作区切换、文章编辑、列表筛选与 Git 状态展示
 ```
 
 ## 4. 写作与工作区的数据流
 
+- `app.js` 以 ES 模块加载 `preview.js`。Marked 解析时记录媒体和段落的源码区间，拖放仅更新编辑器缓冲区，保存仍走 `saveCurrent`。公式弹窗的 KaTeX 预览独立于正文，应用时检查文章与源码是否变化。AI 页只读渲染。
+- 修改预览解析时执行 `node --test tests/preview.test.mjs`，覆盖重复内容、代码示例、相邻图片和引用链接。
+
+- `window:setListWidth` 仅接受主帧提交的 200–420 整数，宽度由桌面配置跨启动保存。窄窗沿用抽屉。
+- 文章打开、定位与选择应用由主进程检查当前工作区文章目录、真实路径和文件类型。另允许打开已登记的工作区目录、管理器密钥目录和对应配置文件。
+
 - 主进程的 `workspace:pick` 只返回选择的路径。渲染端先检查未保存内容，再通过 `POST /api/workspace` 或 `POST /api/workspaces/activate` 激活工作区。窗口关闭或刷新时，主进程响应 `will-prevent-unload` 并确认是否放弃修改。
 - 写作台的保存按钮和 Ctrl+S 共用 `saveCurrent`。未切换草稿状态时使用 `keep`。写入完成后，只有编辑版本与提交请求时一致才能清除未保存标记。
 - `/api/git/status` 的 `available` 区分仓库不可用和无改动。`ahead` 只在可以读取上游跟踪分支时显示。部署结果需要平台提供，不能从提交或推送推断。
 
-## 5. 浮层材质与持久化
+## 5. 界面材质与持久化
 
-- `renderer/studio.css` 的 `.glass-surface` 供设置预览、菜单和弹窗共用。动态创建的菜单在 `showMenu` 中绑定 `trackGlass`，静态浮层由 `initMaterials` 统一绑定。正文与常驻列表保持清晰。
-- 本地桥每次启动使用随机端口。材质通过 `window:getState` 和 `window:setMaterial` 跨启动读写，保存在 `userData/hoshino-studio-config.json`。主进程只接受应用主帧传入的 `soft`、`crystal`、`frosted`。当前来源的 `localStorage` 用于首屏与旧偏好兼容，旧值 `liquid` 对应 `soft`。
+- `renderer/studio.css` 的常驻控件和分组卡片用渐变、底色与内阴影表现材质。正文与预览保留独立底板。实时模糊仅用于 `.glass-surface` 浮层与小样、覆盖内容的抽屉和壁纸上的顶栏、导航及侧栏。列表滚动项不单独添加模糊或光效监听。
+- `initMaterials` 绑定静态控件，`showMenu` 给动态菜单绑定 `trackGlass`。滑块拖动时仅更新小样，确认后统一更新根变量并保存。性能模式暂停实时模糊与指针光效，保留用户调节值。
+- 本地桥每次启动使用随机端口。材质通过 `window:getState` 和 `window:setMaterial` 跨启动读写，保存在 `userData/hoshino-studio-config.json`。主进程只接受应用主帧传入的 `soft`、`crystal`、`frosted`。可选的 `glass` 对象由 `parseGlassOptions` 校验，含整数 `transparency`（0–80）、`blur`（0–32）以及布尔值 `highlights`、`performance`。当前来源的 `localStorage` 用于首屏与旧偏好兼容，旧值 `liquid` 对应 `soft`。
 - 根目录执行 `npm run check` 检查桌面端语法。视觉与交互回归使用临时博客和隔离的 Electron 用户配置。

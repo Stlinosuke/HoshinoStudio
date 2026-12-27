@@ -13,7 +13,8 @@ contextBridge.exposeInMainWorld('hoshinoDesktop', {
   windowClose: () => ipcRenderer.send('window:close'),
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('window:setAlwaysOnTop', Boolean(flag)),
   getWindowState: () => ipcRenderer.invoke('window:getState'),
-  setMaterial: (value) => ipcRenderer.invoke('window:setMaterial', value),
+  setListWidth: width => ipcRenderer.invoke('window:setListWidth', width),
+  setMaterial: (value, options) => ipcRenderer.invoke('window:setMaterial', value, options),
   onWindowStateChanged: (cb) => {
     ipcRenderer.removeAllListeners('window:stateChanged');
     ipcRenderer.on('window:stateChanged', (_, data) => cb(data));

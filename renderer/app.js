@@ -1,3 +1,5 @@
+import { createPreview, mathOptions, moveSource } from './preview.js';
+
 (() => {
   const { t } = window.hoshinoI18n;
   const $ = (id) => document.getElementById(id);
@@ -34,8 +36,6 @@
     bold: (sel) => `**${sel || '加粗文本'}**`,
     code: (sel) => `\`${sel || 'code'}\``,
     codeblock: (sel) => `\n\`\`\`js\n${sel || '// 在这里写代码'}\n\`\`\`\n`,
-    'math-inline': (sel) => `$${sel || '\\frac{1}{n}'}$`,
-    'math-block': (sel) => `\n$$\n${sel || '\\int_{0}^{1} f(x)\\,dx = \\lim_{n \\to \\infty} \\frac{1}{n} \\sum_{k=1}^{n} f\\left(\\frac{k}{n}\\right)'}\n$$\n`,
     'note-info': (sel) => `\n<div class="note-box">\n  <strong>💡 提示</strong>：${sel || '在这里输入提示内容...'}\n</div>\n`,
     'note-warning': (sel) => `\n<div class="note-box note-warning">\n  <strong>⚠️ 注意</strong>：${sel || '在这里输入踩坑或注意事项...'}\n</div>\n`,
     'note-success': (sel) => `\n<div class="note-box note-success">\n  <strong>✅ 结论</strong>：${sel || '在这里输入成功结论或要点...'}\n</div>\n`,
@@ -268,16 +268,14 @@
   }
 
   function replaceSourceRange(startIdx, endIdx, newText) {
-    const src = getEditorValue();
-    const next = src.slice(0, startIdx) + newText + src.slice(endIdx);
     if (cmEditor) {
       const from = cmEditor.posFromIndex(startIdx);
       const to = cmEditor.posFromIndex(endIdx);
-      cmEditor.replaceRange(newText, from, to);
+      cmEditor.replaceRange(newText, from, to, 'studio-edit');
       cmEditor.focus();
-    } else {
-      $('editor').value = next;
+      return; // CodeMirror change 事件负责标记修改并刷新预览。
     }
+    $('editor').setRangeText(newText, startIdx, endIdx, 'end');
     markDirty(true);
     updatePreview();
   }
@@ -539,6 +537,12 @@
   function executeSlashItem(idx) {
     const item = SLASH_ITEMS[idx];
     if (!item || !cmEditor) return;
+    if (item.key === 'math-block' && slashRange) {
+      const range = { start: cmEditor.indexFromPos(slashRange.from), end: cmEditor.indexFromPos(slashRange.to) };
+      closeSlashMenu();
+      openMathEditor(true, range);
+      return;
+    }
     if (slashRange) cmEditor.replaceRange('', slashRange.from, slashRange.to);
     closeSlashMenu();
     if (item.kind === 'builder') openCardBuilder(item.key);
@@ -583,22 +587,109 @@
   }
 
   // ---------- 1:1 实时预览 ----------
-  function renderMathInMarkdown(src) {
-    if (!window.katex) return src;
-    const blocks = [];
-    let text = src.replace(/```[\s\S]*?```|`[^`\n]+`/g, (m) => {
-      const idx = blocks.push(m) - 1;
-      return `@@CODE_BLOCK_${idx}@@`;
-    });
-    text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => {
-      try { return `<div class="katex-display">${window.katex.renderToString(expr.trim(), { displayMode: true, throwOnError: false })}</div>`; }
-      catch { return _; }
-    });
-    text = text.replace(/(?<!\\)\$([^\n$]+?)\$/g, (_, expr) => {
-      try { return window.katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false }); }
-      catch { return _; }
-    });
-    return text.replace(/@@CODE_BLOCK_(\d+)@@/g, (_, idx) => blocks[Number(idx)]);
+  const renderMarkdown = createPreview(window.marked, window.katex);
+  const mathTemplates = {
+    fraction: '\\frac{a}{b}', root: '\\sqrt{x}', integral: '\\int_{0}^{1} x\\,dx',
+    sum: '\\sum_{i=1}^{n} i', matrix: '\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}',
+  };
+  let mathEdit = null;
+  let mathFrame = 0;
+
+  function previewEquation() {
+    cancelAnimationFrame(mathFrame);
+    mathFrame = 0;
+    const output = $('math-output');
+    const input = $('math-source').value.trim();
+    const large = $('math-form').elements['math-mode'].value === 'display';
+    try {
+      if (!input) throw new Error(t('math.empty'));
+      if (/(^|[^\\])(?:\\\\)*\$/.test(input) || (!large && input.includes('\n'))) {
+        throw new Error(t('math.invalid'));
+      }
+      window.katex.render(input, output, { ...mathOptions, displayMode: large, throwOnError: true });
+      output.classList.remove('is-error');
+      $('math-apply').disabled = false;
+      return true;
+    } catch (err) {
+      output.classList.add('is-error');
+      output.textContent = err.message;
+      $('math-apply').disabled = true;
+      return false;
+    }
+  }
+
+  function openMathEditor(large, range = null) {
+    const source = getEditorValue();
+    const editor = $('editor');
+    const start = range?.start ?? (cmEditor ? cmEditor.indexFromPos(cmEditor.getCursor('from')) : editor.selectionStart);
+    const end = range?.end ?? (cmEditor ? cmEditor.indexFromPos(cmEditor.getCursor('to')) : editor.selectionEnd);
+    mathEdit = { source, start, end, range, post: state.current };
+    const input = $('math-source');
+    const selected = range ? range.text?.trim() : source.slice(start, end);
+    input.value = selected || (large ? '\\int_{0}^{1} f(x)\\,dx' : '\\frac{1}{n}');
+    $('math-form').elements['math-mode'].value = large ? 'display' : 'inline';
+    hideSelectionBubble();
+    closePanels();
+    $('math-dialog').showModal();
+    input.select();
+    previewEquation();
+  }
+
+  function initMathEditor() {
+    const dialog = $('math-dialog');
+    const input = $('math-source');
+    const form = $('math-form');
+    form.oninput = () => {
+      if (!mathFrame) mathFrame = requestAnimationFrame(previewEquation);
+    };
+    dialog.onkeydown = e => {
+      e.stopPropagation();
+      if (e.isComposing || !(e.ctrlKey || e.metaKey)) return;
+      if (e.key === 'Enter') { e.preventDefault(); form.requestSubmit(); }
+      if (e.key.toLowerCase() === 's') e.preventDefault();
+    };
+    dialog.onclose = () => {
+      cancelAnimationFrame(mathFrame);
+      mathFrame = 0;
+      mathEdit = null;
+    };
+    $('math-cancel').onclick = () => dialog.close();
+    for (const btn of dialog.querySelectorAll('[data-template]')) {
+      btn.onclick = () => {
+        input.setRangeText(mathTemplates[btn.dataset.template], input.selectionStart, input.selectionEnd, 'end');
+        input.focus();
+        previewEquation();
+      };
+    }
+    form.onsubmit = e => {
+      e.preventDefault();
+      if (!mathEdit || !previewEquation()) return;
+      const { source, post, start, end, range } = mathEdit;
+      if (post !== state.current || source !== getEditorValue()) {
+        $('math-output').textContent = t('math.changed');
+        return;
+      }
+      const large = form.elements['math-mode'].value === 'display';
+      const value = input.value.trim();
+      let text;
+      if (range?.math && large === range.large) {
+        const marker = large ? '$$' : '$';
+        const original = range.text;
+        text = marker + original.slice(0, original.length - original.trimStart().length)
+          + value + original.slice(original.trimEnd().length) + marker;
+      } else if (large) {
+        const before = start && source[start - 1] !== '\n' ? '\n\n' : '';
+        const after = end < source.length && source[end] !== '\n' ? '\n\n' : '';
+        text = before + '$$\n' + value + '\n$$' + after;
+      } else {
+        // 拖动卡片后光标可能紧贴 HTML 结束标签，需要另起一段才能渲染行内公式。
+        const afterCard = !range && /<\/(?:div|section|details|figure)>[ \t]*\n?$/i.test(source.slice(0, start));
+        const gap = afterCard ? (source[start - 1] === '\n' ? '\n' : '\n\n') : '';
+        text = gap + '$' + value + '$';
+      }
+      dialog.close();
+      if (source.slice(start, end) !== text) replaceSourceRange(start, end, text);
+    };
   }
 
   function updatePreview() {
@@ -616,9 +707,9 @@
       bannerEl.classList.add('hidden');
     }
 
-    const withMath = renderMathInMarkdown(md);
     const previewEl = $('preview-content');
-    previewEl.innerHTML = window.marked ? window.marked.parse(withMath, { breaks: true, gfm: true }) : withMath;
+    const { html, media, blocks } = renderMarkdown(md);
+    previewEl.innerHTML = html;
 
     previewEl.querySelectorAll('.tab-group').forEach((group) => {
       const btns = group.querySelectorAll('.tab-btn');
@@ -631,53 +722,57 @@
       });
     });
 
-    // 为预览区中支持可视化编辑的专属卡片绑定「点击直接编辑」与「拖拽重排」
-    let draggedCardInfo = null;
-    const clearDropIndicators = () => {
-      previewEl.querySelectorAll('.drop-target-before, .drop-target-after').forEach((el) => {
-        el.classList.remove('drop-target-before', 'drop-target-after');
+    // 区间仅在生成该预览的正文版本内有效，重绘后旧拖动不能写回。
+    let dragging = null;
+    let indicator = null;
+    function clearDrop() {
+      indicator?.classList.remove('drop-target-before', 'drop-target-after');
+      indicator = null;
+    }
+    function bindMove(node, resolveRange, kind) {
+      node.draggable = true;
+      node.addEventListener('dragstart', e => {
+        e.stopPropagation();
+        const range = resolveRange();
+        if (md !== getEditorValue() || !range) { e.preventDefault(); return; }
+        dragging = { range };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('application/x-studio-preview', kind);
+        if (kind !== 'card') {
+          const ghost = node.cloneNode(true);
+          ghost.className = 'preview-ghost';
+          document.body.appendChild(ghost);
+          e.dataTransfer.setDragImage(ghost, 12, 12);
+          requestAnimationFrame(() => ghost.remove());
+        }
+        node.classList.add('is-dragging');
       });
-    };
-
-    const findBlockRangeForElement = (el) => {
-      if (el.dataset.cardType) {
-        const cfg = CARD_BUILDERS[el.dataset.cardType];
-        return cfg ? findNthHtmlBlock(getEditorValue(), cfg.tag, cfg.cls, Number(el.dataset.cardIdx)) : null;
+      node.addEventListener('dragend', () => {
+        node.classList.remove('is-dragging');
+        clearDrop();
+        dragging = null;
+      });
+    }
+    for (const node of previewEl.querySelectorAll('.preview-media[data-media]')) {
+      const range = media[node.dataset.media];
+      if (!range) continue;
+      node.dataset.tip = t(range.math ? 'math.edit' : 'math.drag');
+      node.querySelector('img')?.setAttribute('draggable', 'false');
+      bindMove(node, () => range, range.math ? 'math' : 'image');
+      if (range.math) {
+        node.tabIndex = 0;
+        node.setAttribute('role', 'button');
+        node.setAttribute('aria-label', t('math.edit') + ' · ' + range.text);
+        node.ondblclick = e => {
+          e.preventDefault();
+          window.getSelection()?.removeAllRanges();
+          openMathEditor(range.large, range);
+        };
+        node.onkeydown = e => {
+          if (e.key === 'Enter') { e.preventDefault(); openMathEditor(range.large, range); }
+        };
       }
-      const txt = (el.textContent || '').trim().split(/\r?\n/)[0]?.trim();
-      if (!txt || txt.length < 2) return null;
-      const src = getEditorValue();
-      const idx = src.indexOf(txt.slice(0, 40));
-      if (idx < 0) return null;
-      const lineStart = src.lastIndexOf('\n', idx) + 1;
-      const lineEndIdx = src.indexOf('\n', idx + Math.min(txt.length, 40));
-      return { start: lineStart, end: lineEndIdx === -1 ? src.length : lineEndIdx };
-    };
-
-    const moveCardInSource = (fromRange, toRange, placeAfter) => {
-      if (!fromRange || !toRange) return false;
-      if (toRange.start >= fromRange.start && toRange.start <= fromRange.end) return false;
-      const src = getEditorValue();
-      const blockText = src.slice(fromRange.start, fromRange.end).trim();
-      let insertPos = placeAfter ? toRange.end : toRange.start;
-      let nextSrc = src.slice(0, fromRange.start) + src.slice(fromRange.end);
-      const removedLen = fromRange.end - fromRange.start;
-      if (insertPos > fromRange.start) insertPos -= removedLen;
-      const before = nextSrc.slice(0, insertPos).replace(/\n*$/, '');
-      const after = nextSrc.slice(insertPos).replace(/^\n*/, '');
-      const merged = `${before ? before + '\n\n' : ''}${blockText}${after ? '\n\n' + after : '\n'}`;
-      if (cmEditor) {
-        cmEditor.operation(() => {
-          cmEditor.setValue(merged);
-        });
-      } else {
-        $('editor').value = merged;
-      }
-      markDirty(true);
-      updatePreview();
-      setStatus('已调整组件顺序（Ctrl+Z 可撤销）');
-      return true;
-    };
+    }
 
     Object.entries(CARD_BUILDERS).forEach(([type, cfg]) => {
       const nodes = previewEl.querySelectorAll(`.${cfg.cls}`);
@@ -698,50 +793,57 @@
           openCardBuilder(type, cfg.extract(node), range);
         });
 
-        node.addEventListener('dragstart', (e) => {
-          const range = findNthHtmlBlock(getEditorValue(), cfg.tag, cfg.cls, idx);
-          if (!range) { e.preventDefault(); return; }
-          draggedCardInfo = { type, idx, range };
-          node.classList.add('is-dragging');
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', `${type}:${idx}`);
-        });
-
-        node.addEventListener('dragend', () => {
-          node.classList.remove('is-dragging');
-          clearDropIndicators();
-          draggedCardInfo = null;
-        });
+        bindMove(node, () => findNthHtmlBlock(md, cfg.tag, cfg.cls, idx), 'card');
       });
     });
 
-    Array.from(previewEl.children).forEach((child) => {
-      child.addEventListener('dragover', (e) => {
-        if (!draggedCardInfo) return;
-        e.preventDefault();
-        clearDropIndicators();
-        const rect = child.getBoundingClientRect();
-        const placeAfter = e.clientY > rect.top + rect.height / 2;
-        child.classList.add(placeAfter ? 'drop-target-after' : 'drop-target-before');
-      });
-      child.addEventListener('drop', (e) => {
-        if (!draggedCardInfo) return;
-        e.preventDefault();
-        const rect = child.getBoundingClientRect();
-        const placeAfter = e.clientY > rect.top + rect.height / 2;
-        const targetRange = findBlockRangeForElement(child);
-        const fromInfo = draggedCardInfo;
-        clearDropIndicators();
-        draggedCardInfo = null;
-        if (targetRange && moveCardInSource(fromInfo.range, targetRange, placeAfter)) {
-          requestAnimationFrame(() => {
-            const moved = previewEl.querySelectorAll(`.${CARD_BUILDERS[fromInfo.type].cls}`)[0];
-            moved?.classList.add('is-dropped');
-            setTimeout(() => moved?.classList.remove('is-dropped'), 380);
-          });
-        }
-      });
-    });
+    function destination(e) {
+      const el = e.target.closest('.preview-media[data-media], [data-pv-block], [data-card-type]');
+      if (!el || !previewEl.contains(el)) return null;
+      const item = media[el.dataset.media];
+      let target = blocks[el.dataset.pvBlock] || item?.block;
+      if (!target && el.dataset.cardType) {
+        const cfg = CARD_BUILDERS[el.dataset.cardType];
+        target = cfg && findNthHtmlBlock(md, cfg.tag, cfg.cls, Number(el.dataset.cardIdx));
+      }
+      if (!target) return null;
+      // 同段内连续插入的独立图片也可逐张排序。
+      if (item && !item.linked && (item.start === 0 || md[item.start - 1] === '\n')
+          && (item.end === md.length || md[item.end] === '\n')) target = item;
+      const rect = el.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      const position = after ? target.end : target.start;
+      const src = dragging.range.linked || dragging.range;
+      if (position >= src.start && position <= src.end) return null;
+      return { el, target, after };
+    }
+    previewEl.ondragover = e => {
+      if (!dragging) return;
+      e.preventDefault();
+      const dest = destination(e);
+      if (!dest) return clearDrop();
+      const cls = dest.after ? 'drop-target-after' : 'drop-target-before';
+      if (indicator === dest.el && indicator.classList.contains(cls)) return;
+      clearDrop();
+      indicator = dest.el;
+      indicator.classList.add(cls);
+    };
+    previewEl.ondragleave = e => {
+      if (!previewEl.contains(e.relatedTarget)) clearDrop();
+    };
+    previewEl.ondrop = e => {
+      if (!dragging) return;
+      e.preventDefault();
+      const dest = destination(e);
+      const { range } = dragging;
+      dragging = null;
+      clearDrop();
+      if (!dest || md !== getEditorValue()) return;
+      const change = moveSource(md, range, dest.target, dest.after);
+      if (!change) return;
+      replaceSourceRange(change.start, change.end, change.text);
+      setStatus(t('math.moved'));
+    };
 
     $('status-words').textContent = `${countWords(md)} ${t('ui.wordUnit')}`;
     if (state.activeView === 'ai') syncAiPreviewPane();
@@ -891,6 +993,7 @@
     if (action === 'toggle-sticky') return ICON_SVG.pinOff;
     const paths = {
       folder: 'M3 18V5a1 1 0 0 1 1-1h5l2 3h8a1 1 0 0 1 1 1v2M3 19l3-8h16l-3 8H3z',
+      chevron: 'M5 9l7 7 7-7',
       openwith: 'M14 4h6v6m0-6L10 14M9 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4',
       touch: 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 3v4m8-4v4M4 10h16M8 14h1m3 0h1m3 0h.1M8 17h1m3 0h1',
       'toggle-draft': 'M13 3H5v18h14v-6M10 13l9-9 2 2-9 9-3 1z',
@@ -899,13 +1002,101 @@
     return `<svg class="ui-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[action]}"/></svg>`;
   }
 
-  function openMore(anchor, post) {
+  function formatLines(kind) {
+    if (!cmEditor) return;
+    const start = cmEditor.getCursor('from');
+    const end = cmEditor.getCursor('to');
+    const last = end.line - Number(end.line > start.line && end.ch === 0);
+    const from = { line: start.line, ch: 0 };
+    const to = { line: last, ch: cmEditor.getLine(last).length };
+    const lines = cmEditor.getRange(from, to).split('\n').map((line, i) => {
+      if (typeof kind === 'number') {
+        return (kind ? '#'.repeat(kind) + ' ' : '') + line.replace(/^ {0,3}#{1,6}(?:[ \t]+|$)/, '');
+      }
+      if (kind === 'quote') return '> ' + line;
+      return (kind === 'ol' ? (i + 1) + '. ' : '- ') + line.replace(/^([-+*]|\d+\.)\s+/, '');
+    });
+    cmEditor.replaceRange(lines.join('\n'), from, to);
+    cmEditor.focus();
+  }
+
+  function formatMenu(anchor, headings) {
+    if (menuAnchor === anchor) return closeFloatingMenu();
+    closeFloatingMenu();
+    closePanels();
+    const menu = document.createElement('div');
+    menu.className = 'floating-menu';
+    for (const kind of headings ? [0, 1, 2, 3, 4, 5, 6] : ['quote', 'ul', 'ol', 'link']) {
+      const button = document.createElement('button');
+      button.className = 'floating-menu-item';
+      button.textContent = headings && kind ? 'H' + kind + ' · ' + t('editor.heading') : t('fmt.' + (kind || 'body'));
+      button.onclick = () => {
+        closeFloatingMenu();
+        if (kind === 'link') insertAtCursor('[' + (getEditorSelection() || t('fmt.link')) + '](https://)');
+        else formatLines(kind);
+      };
+      menu.appendChild(button);
+    }
+    showMenu(menu, anchor);
+  }
+
+  function initListWidth() {
+    const grip = $('list-grip');
+    const key = 'hoshino-studio-list-width';
+    let preferred = Number(localStorage.getItem(key)) || 224;
+    let frame = 0;
+    const limit = () => Math.min(420, Math.max(200, $('sidebar').parentElement.clientWidth - 660));
+    function resize() {
+      frame = 0;
+      const max = limit();
+      const width = Math.round(Math.max(200, Math.min(max, preferred)));
+      grip.setAttribute('aria-valuemax', max);
+      grip.setAttribute('aria-valuenow', width);
+      $('sidebar').style.setProperty('--list-width', width + 'px');
+      cmEditor?.refresh();
+    }
+    function queue() {
+      if (!frame) frame = requestAnimationFrame(resize);
+    }
+    function set(width) {
+      preferred = Math.round(Math.max(200, Math.min(limit(), width)));
+      queue();
+    }
+    let changed = false;
+    window.hoshinoDesktop?.getWindowState?.().then(st => {
+      if (!changed && st?.listWidth) { preferred = st.listWidth; queue(); }
+    });
+    const save = () => {
+      changed = true;
+      localStorage.setItem(key, String(preferred));
+      window.hoshinoDesktop?.setListWidth?.(preferred).catch(() => {});
+    };
+    grip.onpointerdown = e => {
+      if (e.button === 0) grip.setPointerCapture(e.pointerId);
+    };
+    grip.onpointermove = e => {
+      if (grip.hasPointerCapture(e.pointerId)) set(e.clientX - $('sidebar').getBoundingClientRect().left);
+    };
+    grip.onlostpointercapture = save;
+    grip.ondblclick = () => { set(224); save(); };
+    grip.onkeydown = e => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      set(Math.min(limit(), preferred) + (e.key === 'ArrowRight' ? 10 : -10));
+      save();
+    };
+    new ResizeObserver(queue).observe($('sidebar').parentElement);
+    resize();
+  }
+
+  function openMore(anchor, post, opening) {
     if (menuAnchor === anchor) return closeFloatingMenu();
     closeFloatingMenu();
     const menu = document.createElement('div');
     menu.className = 'floating-menu post-actions-menu';
-    const choices = [
+    const choices = opening ? [
       ['folder', 'ui.folder'], ['openwith', 'ui.other'],
+    ] : [
       ['toggle-sticky', post.sticky ? 'ui.unpin' : 'ui.pin'], ['touch', 'ui.touch'],
       ['toggle-draft', post.draft ? 'ui.ready' : 'ui.draft'], ['delete', 'common.delete'],
     ];
@@ -933,9 +1124,11 @@
       if (current || await openPost(file)) switchView('editor');
       return;
     }
-    if (action === 'open') return desktop ? desktop.openPath(post.filePath) : api(path + '/open-typora', { method: 'POST' });
-    if (action === 'folder') return desktop?.showInFolder(post.filePath);
-    if (action === 'openwith') return desktop?.openWithSystem(post.filePath);
+    const open = { open: desktop?.openPath, folder: desktop?.showInFolder, openwith: desktop?.openWithSystem };
+    if (Object.hasOwn(open, action)) {
+      if (!await open[action]?.(post.filePath)) alert(t('fmt.failed'));
+      return;
+    }
     if (current && (state.dirty || state.saving)) {
       alert('请先保存当前文章，再执行此操作。');
       return;
@@ -972,7 +1165,8 @@
           <span class="post-state ${p.draft ? 'draft' : ''}">${t(p.draft ? 'posts.draft' : 'posts.published')}</span>
           <span>${postDate(p)}</span><span>${p.words.toLocaleString()}</span>
           <div class="dash-actions">
-            <button class="btn" data-act="open">${t('ui.open')} ↗</button>
+            <div class="open-group"><button class="btn" data-act="open">${postActionIcon('openwith')}${t('ui.open')}</button>
+            <button class="btn" data-act="open-menu" aria-haspopup="true" aria-label="${t('ui.other')}">${postActionIcon('chevron')}</button></div>
             <button class="icon-btn" data-act="more" aria-label="${t('ui.more')}" data-tip="${t('ui.more')}">•••</button>
           </div>
         </div>`).join('') || `<div class="muted empty-message">${t('ui.none')}</div>`);
@@ -1616,7 +1810,9 @@
     syncCustomSelectLabel(sel);
   }
 
+  let modelRequest = 0;
   async function fetchAvailableModels(manual = false) {
+    const request = ++modelRequest;
     const provider = $('ai-provider')?.value || 'deepseek';
     const baseUrl = ($('ai-base-url')?.value || 'https://api.deepseek.com/v1').trim();
     const statusEl = $('ai-models-status');
@@ -1625,6 +1821,7 @@
     if (statusEl && manual) statusEl.textContent = '正在从接口自动读取模型列表...';
     try {
       const res = await api(`/api/ai/models?provider=${encodeURIComponent(provider)}&baseUrl=${encodeURIComponent(baseUrl)}`);
+      if (request !== modelRequest) return;
       if (res.ok && Array.isArray(res.models) && res.models.length) {
         remoteModelsCache = res.models;
         const ids = res.models.map((m) => m.id);
@@ -1641,9 +1838,10 @@
         if (statusEl) statusEl.textContent = '未获取到线上模型，已保留当前列表';
       }
     } catch (err) {
+      if (request !== modelRequest) return;
       if (statusEl) statusEl.textContent = manual ? `读取失败：${err.message}` : '使用默认/已保存的模型列表（可点右侧自动读取）';
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn && request === modelRequest) btn.disabled = false;
     }
   }
 
@@ -1673,21 +1871,37 @@
     syncAiModelDropdown();
   }
 
+  let envRequest = 0;
   async function loadAiEnvStatus() {
+    const request = ++envRequest;
+    const status = $('ai-key-status');
     try {
-      const st = await api('/api/ai/config-status');
+      const st = await api('/api/ai/config-status', { cache: 'no-store' });
+      if (request !== envRequest) return false;
       serverHasAiKey = Boolean(st.hasServerKey);
       aiEnvPath = st.envPath || '';
       aiEnvDir = st.envDir || '';
-      if ($('ai-key-status')) {
-        $('ai-key-status').textContent = serverHasAiKey
-          ? '已从管理器目录 .env.local 安全加载（仅主进程内存读取）'
-          : '管理器目录尚未配置密钥：请点击右侧生成模板或打开密钥目录';
-      }
-      if ($('ai-base-url') && !$('ai-base-url').value.trim() && st.defaultBaseUrl) {
-        $('ai-base-url').value = st.defaultBaseUrl;
-      }
-    } catch {}
+      const message = serverHasAiKey ? 'loaded' : st.envExists ? 'noKey' : 'noFile';
+      status.textContent = t('settings.' + message) + ' · ' + aiEnvPath;
+      if (!$('ai-base-url').value.trim() && st.defaultBaseUrl) $('ai-base-url').value = st.defaultBaseUrl;
+      return true;
+    } catch {
+      if (request !== envRequest) return false;
+      serverHasAiKey = false;
+      status.textContent = t('settings.readFailed');
+      return false;
+    }
+  }
+
+  async function reloadAiEnv() {
+    const button = $('reload-env');
+    button.disabled = true;
+    $('ai-key-status').textContent = t('settings.reading');
+    try {
+      if (await loadAiEnvStatus()) await fetchAvailableModels(true);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function syncAiUi() {
@@ -1721,8 +1935,7 @@
     if (!previewEl) return;
     if (titleEl) titleEl.textContent = $('title-input')?.value || state.current?.filename || '未打开文章';
     const md = getEditorValue();
-    const withMath = renderMathInMarkdown(md);
-    previewEl.innerHTML = window.marked ? window.marked.parse(withMath, { breaks: true, gfm: true }) : escapeHtml(md);
+    previewEl.innerHTML = renderMarkdown(md, false).html;
   }
 
   function setAiQuote(target) {
@@ -2027,6 +2240,8 @@
       onPrimary = luminance > 0.18 ? '#000000' : '#ffffff';
     }
 
+    document.documentElement.classList.toggle('pure-black', pureBlack);
+    document.documentElement.classList.toggle('monochrome', colorStyle === 'monochrome');
     const root = document.documentElement.style;
     root.setProperty('--studio-accent', primaryHex);
     root.setProperty('--studio-on-accent', onPrimary);
@@ -2160,14 +2375,14 @@
       if (miniBg) { miniBg.style.backgroundImage = `url("${dataUrl}")`; miniBg.classList.add('has-bg'); }
       document.documentElement.classList.add('has-custom-bg');
       $('setting-bg-opacity-row')?.classList.remove('hidden');
-      if ($('setting-bg-status')) $('setting-bg-status').textContent = '已启用自定义背景';
+      if ($('setting-bg-status')) $('setting-bg-status').textContent = t('settings.bgCustom');
     } else {
       layer.style.backgroundImage = '';
       layer.classList.remove('has-bg');
       if (miniBg) { miniBg.style.backgroundImage = ''; miniBg.classList.remove('has-bg'); }
       document.documentElement.classList.remove('has-custom-bg');
       $('setting-bg-opacity-row')?.classList.add('hidden');
-      if ($('setting-bg-status')) $('setting-bg-status').textContent = '使用 FlClash 阶层表面背景';
+      if ($('setting-bg-status')) $('setting-bg-status').textContent = t('settings.bgDefault');
     }
     applyFlClashColorScheme();
   }
@@ -2175,6 +2390,11 @@
   // FlClash ThemeTextScaleItem：拖动时仅预览 Aa 盒子，松手再应用到全站（彻底消灭跳动！）
   function previewFontScale(percent) {
     const clamped = Math.min(125, Math.max(85, Number(percent) || 100));
+    $('setting-font-scale').style.setProperty('--progress', ((clamped - 85) / 40 * 100) + '%');
+    document.querySelectorAll('.scale-ticks span').forEach((dot, i) => {
+      dot.classList.toggle('passed', 85 + i * 5 < clamped);
+      dot.classList.toggle('current', 85 + i * 5 === clamped);
+    });
     if ($('font-scale-preview')) {
       $('font-scale-preview').style.setProperty('--preview-scale', String(clamped / 100));
     }
@@ -2252,6 +2472,12 @@
     if (!selectEl || customSelectRegistry.has(selectEl)) return;
     const wrap = document.createElement('div');
     wrap.className = 'cselect-wrap';
+    if (selectEl.closest('.font-pair')) {
+      const caption = document.createElement('span');
+      caption.dataset.i18n = 'fmt.' + selectEl.id.split('-').pop();
+      caption.textContent = t(caption.dataset.i18n);
+      wrap.appendChild(caption);
+    }
     if (selectEl.style.minWidth) wrap.style.minWidth = selectEl.style.minWidth;
     if (selectEl.classList.contains('sort-select')) wrap.style.flex = '1';
 
@@ -2526,8 +2752,47 @@
   const materialKey = 'hoshino-studio-material';
   const reduceEffects = matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active)');
 
-  // 仅在浮层内移动时更新，鼠标离开后恢复左上方的静态光源。
+  const glassRanges = ['transparency', 'blur'];
+  const glassToggles = ['highlights', 'performance'];
+  let highlightsEnabled = false;
+
+  function readGlassOptions() {
+    return {
+      transparency: $('glass-transparency').valueAsNumber,
+      blur: $('glass-blur').valueAsNumber,
+      highlights: $('glass-highlights').checked,
+      performance: $('glass-performance').checked,
+    };
+  }
+
+  function applyGlassRanges(target) {
+    const blur = $('glass-blur').valueAsNumber;
+    const floor = Math.max(32, 96 - blur * 4);
+    target.style.setProperty('--glass-floor', ($('glass-performance').checked ? 94 : floor) + '%');
+    for (const key of glassRanges) {
+      const input = $('glass-' + key);
+      const unit = key === 'blur' ? 'px' : '%';
+      $('glass-' + key + '-value').value = input.value + unit;
+      target.style.setProperty('--glass-' + key, input.value + unit);
+    }
+  }
+
+  function syncGlassOptions() {
+    const root = document.documentElement;
+    const { performance, highlights } = readGlassOptions();
+    const frosted = root.dataset.material === 'frosted';
+    highlightsEnabled = highlights && !performance && !frosted && !reduceEffects.matches;
+    root.classList.toggle('glass-economy', performance);
+    $('glass-blur').disabled = performance;
+    $('glass-highlights').disabled = performance || frosted || reduceEffects.matches;
+    $('glass-tip').textContent = t(performance ? 'settings.performanceTip' : 'settings.glassTip');
+    applyGlassRanges(root);
+    for (const key of [...glassRanges, 'floor']) document.querySelector('.sample-menu').style.removeProperty('--glass-' + key);
+  }
+
+  // 仅跟踪交互控件和浮层，不在滚动列表的每一行绑定光效。
   function trackGlass(surface) {
+    const hasRim = surface.classList.contains('glass-surface');
     let frame = 0;
     let x, y;
     const clear = () => {
@@ -2538,18 +2803,22 @@
     surface.addEventListener('pointerleave', clear);
     surface.addEventListener('pointercancel', clear);
     surface.addEventListener('pointermove', (event) => {
-      if (document.documentElement.dataset.material === 'frosted' || reduceEffects.matches || event.pointerType === 'touch') return;
+      if (!highlightsEnabled || event.pointerType === 'touch' || event.buttons) return;
+      if (!hasRim && event.target.closest('.glass-surface')) return;
+      if (surface.classList.contains('rail-btn') && !surface.classList.contains('is-active')) return;
       x = event.clientX;
       y = event.clientY;
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
+        if (!highlightsEnabled) return;
         const rect = surface.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
         const u = (x - rect.left) / rect.width;
         const v = (y - rect.top) / rect.height;
         surface.style.setProperty('--light-x', (u * 100).toFixed(1) + '%');
         surface.style.setProperty('--light-y', (v * 100).toFixed(1) + '%');
+        if (!hasRim || document.documentElement.dataset.material !== 'crystal') return;
         surface.style.setProperty('--rim-x', ((0.5 - u) * 4).toFixed(1) + 'px');
         surface.style.setProperty('--rim-y', ((0.5 - v) * 4).toFixed(1) + 'px');
       });
@@ -2558,27 +2827,73 @@
 
   function syncMaterial() {
     const material = document.documentElement.dataset.material;
+    document.querySelectorAll('[data-inline]').forEach(btn => btn.dataset.tip = t('fmt.' + btn.dataset.inline));
+    $('block-menu').dataset.tip = t('fmt.block');
     document.querySelectorAll('[data-set-material]').forEach((button) => {
       const selected = button.dataset.setMaterial === material;
       button.classList.toggle('is-active', selected);
       button.setAttribute('aria-pressed', String(selected));
     });
     $('material-description').textContent = t(`settings.${material}Hint`);
+    syncGlassOptions();
   }
 
   async function saveMaterial(material) {
     localStorage.setItem(materialKey, material);
     if (!window.hoshinoDesktop?.setMaterial) return;
-    const saved = await window.hoshinoDesktop.setMaterial(material).catch(() => false);
+    const saved = await window.hoshinoDesktop.setMaterial(material, readGlassOptions()).catch(() => false);
     if (!saved) setStatus(t('settings.materialError'));
   }
 
+  // Chromium 原生滚动条不直接过渡边框，改为在滚动容器上动画插值。
+  function initScrollbarHover() {
+    const scrollable = '.page-scroll, .post-list, .preview-pane, .CodeMirror-vscrollbar, .CodeMirror-hscrollbar, .ai-preview-scroll, .ai-chat-stream, .git-files-list, .git-diff-view, .git-detail-files, .build-log, .modal-box, .meta-panel, .component-popover, .floating-menu, .slash-menu, #start-page, #recent-workspaces';
+    let active;
+    const animations = new WeakMap();
+    function animateInset(el, inset) {
+      const from = getComputedStyle(el).getPropertyValue('--scroll-inset');
+      animations.get(el)?.cancel();
+      el.style.setProperty('--scroll-inset', inset);
+      if (!reduceEffects.matches && !$('glass-performance').checked) {
+        animations.set(el, el.animate({ '--scroll-inset': [from, inset] }, { duration: 170, easing: 'ease-out' }));
+      }
+    }
+    function highlight(el) {
+      if (active === el) return;
+      if (active) animateInset(active, '3px');
+      active = el;
+      if (active) animateInset(active, '1px');
+    }
+    document.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch' || e.buttons) return;
+      const el = e.target;
+      if (!el.matches(scrollable)) return highlight(null);
+      const rect = el.getBoundingClientRect();
+      const vertical = rect.right - e.clientX <= 11 && el.scrollHeight > el.clientHeight;
+      const horizontal = rect.bottom - e.clientY <= 11 && el.scrollWidth > el.clientWidth;
+      highlight(vertical || horizontal ? el : null);
+    }, { passive: true });
+    document.addEventListener('pointerleave', () => highlight(null));
+  }
+
   function initMaterials() {
-    document.querySelectorAll('.glass-surface').forEach(trackGlass);
+    document.querySelectorAll('.glass-surface, .toolbar, .ai-composer, .rail-btn, #save-post, #new-post-btn, #dash-new-post-btn').forEach(trackGlass);
+    reduceEffects.addEventListener('change', syncGlassOptions);
     document.querySelectorAll('.sample-menu [data-icon]').forEach(el => {
       el.innerHTML = postActionIcon(el.dataset.icon);
     });
     let userSelected = false;
+    const sample = document.querySelector('.sample-menu');
+    for (const key of glassRanges) {
+      $('glass-' + key).addEventListener('input', () => applyGlassRanges(sample));
+    }
+    for (const key of [...glassRanges, ...glassToggles]) {
+      $('glass-' + key).addEventListener('change', () => {
+        userSelected = true;
+        syncGlassOptions();
+        saveMaterial(document.documentElement.dataset.material);
+      });
+    }
     document.querySelectorAll('[data-set-material]').forEach(button => {
       button.addEventListener('click', () => {
         userSelected = true;
@@ -2592,13 +2907,17 @@
     window.hoshinoDesktop?.getWindowState?.().then(st => {
       syncPinButton(st?.alwaysOnTop);
       if (userSelected) return;
+      if (st?.glass) {
+        for (const key of glassRanges) $('glass-' + key).value = st.glass[key];
+        for (const key of glassToggles) $('glass-' + key).checked = st.glass[key];
+      }
       if (st?.material) {
         document.documentElement.dataset.material = st.material;
         localStorage.setItem(materialKey, st.material);
-        syncMaterial();
       } else if (localStorage.getItem(materialKey)) {
         saveMaterial(document.documentElement.dataset.material);
       }
+      syncMaterial();
     }).catch(() => {});
   }
 
@@ -2624,6 +2943,7 @@
     if (!split) return;
     split.classList.remove('mode-code', 'mode-split', 'mode-preview');
     split.classList.add(`mode-${mode}`);
+    $('editor-mode-switch').dataset.mode = mode;
     document.querySelectorAll('[data-editor-mode]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.editorMode === mode);
       b.setAttribute('aria-pressed', String(b.dataset.editorMode === mode));
@@ -2985,9 +3305,20 @@
       });
     });
 
+    initMathEditor();
+    initListWidth();
+    initScrollbarHover();
+    $('heading-menu').onclick = e => formatMenu(e.currentTarget, true);
+    $('block-menu').onclick = e => formatMenu(e.currentTarget, false);
+    document.querySelectorAll('[data-inline]').forEach(btn => {
+      const kind = btn.dataset.inline;
+      btn.onclick = () => insertAtCursor(INLINE_FORMATS[kind](getEditorSelection() || t('fmt.' + kind)));
+    });
     document.querySelectorAll('[data-snippet]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const fn = SNIPPETS[btn.dataset.snippet];
+        const key = btn.dataset.snippet;
+        if (key === 'math-block' || key === 'math-inline') return openMathEditor(key === 'math-block');
+        const fn = SNIPPETS[key];
         if (!fn) return;
         closePanels();
         insertAtCursor(fn(getEditorSelection()));
@@ -3053,7 +3384,7 @@
       if (!action) return;
       const post = state.posts.find(p => p.filename === action.closest('[data-file]').dataset.file);
       if (!post) return;
-      if (action.dataset.act === 'more') openMore(action, post);
+      if (['more', 'open-menu'].includes(action.dataset.act)) openMore(action, post, action.dataset.act === 'open-menu');
       else postAction(action.dataset.act, post).catch(err => setStatus(err.message));
     };
 
@@ -3304,6 +3635,7 @@
       fetchAvailableModels(false);
     });
     $('ai-models-list')?.addEventListener('change', saveAiConfig);
+    $('reload-env').addEventListener('click', reloadAiEnv);
     $('ai-refresh-models-btn')?.addEventListener('click', () => fetchAvailableModels(true));
     $('ollama-detect-btn')?.addEventListener('click', detectOllama);
 
@@ -3337,6 +3669,8 @@
 
     $('setting-lang')?.addEventListener('change', (e) => {
       window.hoshinoI18n?.setLang(e.target.value);
+      $('setting-bg-status').textContent = t(document.documentElement.classList.contains('has-custom-bg') ? 'settings.bgCustom' : 'settings.bgDefault');
+      loadAiEnvStatus();
       syncMaterial();
       syncAllCustomSelects();
       renderStartPage();
@@ -3392,7 +3726,7 @@
       localStorage.removeItem('hoshino-studio-custom-bg');
       try { await api('/api/custom-bg', { method: 'DELETE' }); } catch {}
       applyCustomBackground('');
-      setStatus('已恢复 FlClash 默认表面背景');
+      setStatus(t('settings.bgReset'));
     });
 
     $('setting-bg-opacity')?.addEventListener('input', (e) => applyBgOpacity(e.target.value));
