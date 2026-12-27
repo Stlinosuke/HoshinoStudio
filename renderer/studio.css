@@ -335,11 +335,13 @@ html.dark .btn-danger { color: #f87171; }
 .rail.is-collapsed:not(.is-hover-open) .rail-badge { min-width: 14px; height: 14px; padding: 0 3px; font-size: 9px; }
 
 .view-pane { flex: 1; min-width: 0; min-height: 0; }
-.view-pane.view-enter { animation: viewFadeSlide 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
-@keyframes viewFadeSlide {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+/* 保持页面底板、导航与工具栏静止，仅在内容显示时淡入。 */
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.glass-economy) :is(.page-scroll > .page-container, #editor-split, #start-page, .ai-chat-stream) {
+    animation: viewContentIn 160ms ease-out;
+  }
 }
+@keyframes viewContentIn { from { opacity: .82; } to { opacity: 1; } }
 
 /* 写作台 */
 .workspace { display: flex; overflow: hidden; position: relative; }

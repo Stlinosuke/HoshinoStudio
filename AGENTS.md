@@ -90,4 +90,6 @@ HoshinoStudio-Desktop/
 - `initMaterials` 绑定静态控件，`showMenu` 给动态菜单绑定 `trackGlass`。滑块拖动时仅更新小样，确认后统一更新根变量并保存。性能模式暂停实时模糊与指针光效，保留用户调节值。
 - 本地桥每次启动使用随机端口。材质通过 `window:getState` 和 `window:setMaterial` 跨启动读写，保存在 `userData/hoshino-studio-config.json`。主进程只接受应用主帧传入的 `soft`、`crystal`、`frosted`。可选的 `glass` 对象由 `parseGlassOptions` 校验，含整数 `transparency`（0–80）、`blur`（0–32）以及布尔值 `highlights`、`performance`。当前来源的 `localStorage` 用于首屏与旧偏好兼容，旧值 `liquid` 对应 `soft`。
 - `window:preferences` 将偏好白名单写入现有配置。JSON 迁移包含写作、媒体、外观、默认模型等选项，排除工作区列表、服务地址和密钥。导入时同步校验材质和字体选项。
+- `switchView` 只切换可见性，保持页面底板不动。工作区切换复用 `#ws-transition` 全窗遮罩。设置导航的末栏补白按最后一个子元素测量，调整分组时应保留末栏内容在容器末尾。
+- `askConfirm` 使用独立的原生 `#confirm-dialog`。需要阻止异步重复操作时传入 `run` 或使用 `confirmTask`。`#text-dialog` 保留给输入和普通提示。更新版本时同步检查三语 `pref.notes`。
 - 根目录执行 `npm run check` 检查桌面端语法。视觉与交互回归使用临时博客和隔离的 Electron 用户配置。

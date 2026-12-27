@@ -604,17 +604,20 @@
             </div>
           </div>
 
-          <!-- 分组 2：外观与主题（还原 FlClash ThemeView 设计） -->
-          <div id="sec-write" class="settings-section-title" data-i18n="wb.write"></div>
+          <!-- 写作默认值与图片导入 -->
+          <div id="sec-write" class="settings-section-title" data-i18n="pref.writing"></div>
           <div class="settings-group">
-<div class="settings-row"><strong data-i18n="wb.author"></strong><input data-pref="author" type="text" class="setting-input" maxlength="100" placeholder="Author"></div>
-<div class="settings-row"><strong data-i18n="wb.category"></strong><input data-pref="category" type="text" class="setting-input" maxlength="100" placeholder="—"></div>
-<div class="settings-row"><strong data-i18n="wb.draft"></strong><input data-pref="draft" type="checkbox" class="fl-switch" ></div>
-<div class="settings-row"><strong data-i18n="wb.updated"></strong><input data-pref="updated" type="checkbox" class="fl-switch" ></div>
-<div class="settings-row"><strong data-i18n="wb.autosave"></strong><select data-pref="autosave"><option value="0" data-i18n="wb.off"></option><option value="3" data-i18n="wb.idle3"></option><option value="10" data-i18n="wb.idle10"></option><option value="30" data-i18n="wb.timer"></option></select></div>
-<div class="settings-row"><strong data-i18n="wb.webp"></strong><input data-pref="webp" type="checkbox" class="fl-switch" ></div>
-<div class="settings-row"><strong data-i18n="wb.quality"></strong><div class="quality"><input class="scale-slider" type="range" min="60" max="95" data-pref="quality"><output id="quality-value"></output></div></div>
-<div class="settings-row"><strong data-i18n="wb.naming"></strong><select data-pref="naming"><option value="original" data-i18n="wb.original"></option><option value="date" data-i18n="wb.date"></option><option value="article" data-i18n="wb.article"></option></select></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.author"></strong><span class="muted" data-i18n="pref.author"></span></div><input data-pref="author" type="text" class="setting-input" maxlength="100" placeholder="Author"></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.category"></strong><span class="muted" data-i18n="pref.category"></span></div><input data-pref="category" type="text" class="setting-input" maxlength="100" placeholder="—"></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.draft"></strong><span class="muted" data-i18n="pref.draft"></span></div><input data-pref="draft" type="checkbox" class="fl-switch" ></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.updated"></strong><span class="muted" data-i18n="pref.updated"></span></div><input data-pref="updated" type="checkbox" class="fl-switch" ></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.autosave"></strong><span class="muted" data-i18n="pref.autosave"></span></div><select data-pref="autosave"><option value="0" data-i18n="wb.off"></option><option value="3" data-i18n="wb.idle3"></option><option value="10" data-i18n="wb.idle10"></option><option value="30" data-i18n="wb.timer"></option></select></div>
+          </div>
+          <div class="settings-section-title" data-i18n="pref.images"></div>
+          <div class="settings-group">
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.webp"></strong><span class="muted" data-i18n="pref.webp"></span></div><input data-pref="webp" type="checkbox" class="fl-switch" ></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.quality"></strong><span class="muted" data-i18n="pref.quality"></span></div><div class="quality"><input class="scale-slider" type="range" min="60" max="95" data-pref="quality"><output id="quality-value"></output></div></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.naming"></strong><span class="muted" data-i18n="pref.naming"></span></div><select data-pref="naming"><option value="original" data-i18n="wb.original"></option><option value="date" data-i18n="wb.date"></option><option value="article" data-i18n="wb.article"></option></select></div>
           </div>
           <div id="sec-look" class="settings-section-title" data-i18n="wb.look">外观与主题</div>
           <div class="settings-group">
@@ -712,7 +715,7 @@
               </div>
             </div>
 
-<div class="settings-row"><strong data-i18n="wb.custom"></strong><div class="custom-colors"><div id="recent-colors"></div><input type="color" id="color-picker" aria-label="RGB"><input id="color-hex" maxlength="7" aria-label="HEX" spellcheck="false"><button type="button" id="color-reset" class="btn btn-soft" data-i18n="wb.reset"></button></div></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.custom"></strong><span class="muted" data-i18n="pref.custom"></span></div><div class="custom-colors"><div id="recent-colors"></div><input type="color" id="color-picker" aria-label="RGB"><input id="color-hex" maxlength="7" aria-label="HEX" spellcheck="false"><button type="button" id="color-reset" class="btn btn-soft" data-i18n="wb.reset"></button></div></div>
             <div class="settings-row material-row">
               <div class="settings-row-info">
                 <strong id="material-label" data-i18n="settings.material">界面材质</strong>
@@ -771,8 +774,7 @@
             <div class="settings-row scale-row-stack">
               <div class="scale-preview-row">
                 <div class="scale-aa-box" id="font-scale-preview">
-                  <div class="scale-aa-big">Aa · 星野</div>
-                  <div class="scale-aa-sub" data-i18n="fmt.sample">应用内的文字将以这个大小显示</div>
+                  <div class="scale-aa-big">HoshinoStudio <span class="scale-aa-sub">- <span data-i18n="pref.sample">独立 Astro 博客桌面工作台</span></span></div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <span id="font-scale-badge" class="scale-badge">100%</span>
@@ -954,11 +956,14 @@
               </div>
             </div>
 
-<div class="settings-row"><strong data-i18n="wb.model"></strong><div id="model-pills"></div></div>
-<div class="settings-row"><strong data-i18n="wb.connect"></strong><span id="connection-result" role="status"></span><button type="button" id="test-model" class="btn btn-soft" data-i18n="wb.test"></button></div>
-<div class="settings-row"><strong data-i18n="wb.build"></strong><input data-pref="build" type="checkbox" class="fl-switch" ></div>
-<div class="settings-row"><strong data-i18n="wb.detail"></strong><input data-pref="detail" type="checkbox" class="fl-switch" ></div>
-<div class="settings-row"><strong data-i18n="wb.identity"></strong><span id="identity-value"></span><button type="button" id="identity-reload" class="btn btn-soft" data-i18n="wb.recheck"></button></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.model"></strong><span class="muted" data-i18n="pref.model"></span></div><div id="model-pills"></div></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.connect"></strong><span class="muted" id="connection-result" role="status"></span></div><button type="button" id="test-model" class="btn btn-soft" data-i18n="wb.test"></button></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.build"></strong><span class="muted" data-i18n="pref.build"></span></div><input data-pref="build" type="checkbox" class="fl-switch" ></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.detail"></strong><span class="muted" data-i18n="pref.detail"></span></div><input data-pref="detail" type="checkbox" class="fl-switch" ></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.identity"></strong><div class="identity-line"><span class="muted" id="identity-value"></span>
+                <button type="button" id="identity-toggle" class="icon-btn hidden" aria-pressed="false" aria-label="Email">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button></div></div><button type="button" id="identity-reload" class="btn btn-soft" data-i18n="wb.recheck"></button></div>
             <div id="ollama-status-row" class="settings-row hidden">
               <div class="settings-row-info">
                 <strong data-i18n="settings.ollamaStatusTitle">本地 Ollama 状态</strong>
@@ -970,8 +975,8 @@
           <!-- 分组 5：调试 -->
           <div id="sec-general" class="settings-section-title" data-i18n="wb.general">调试</div>
           <div class="settings-group">
-<div class="settings-row"><strong data-i18n="wb.reopen"></strong><input data-pref="reopen" type="checkbox" class="fl-switch" ></div>
-<div class="settings-row"><strong data-i18n="wb.prefs"></strong><div class="pref-buttons"><button type="button" id="show-keys" class="btn btn-soft" data-i18n="wb.keys"></button><button type="button" id="pref-export" class="btn btn-soft" data-i18n="wb.export"></button><button type="button" id="pref-import" class="btn btn-soft" data-i18n="wb.import"></button><input hidden id="pref-file" type="file" accept=".json"></div></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.reopen"></strong><span class="muted" data-i18n="pref.reopen"></span></div><input data-pref="reopen" type="checkbox" class="fl-switch" ></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.prefs"></strong><span class="muted" data-i18n="pref.prefs"></span></div><div class="pref-buttons"><button type="button" id="show-keys" class="btn btn-soft" data-i18n="wb.keys"></button><button type="button" id="pref-export" class="btn btn-soft" data-i18n="wb.export"></button><button type="button" id="pref-import" class="btn btn-soft" data-i18n="wb.import"></button><input hidden id="pref-file" type="file" accept=".json"></div></div>
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.debugLog">后台调试日志</strong>
@@ -999,7 +1004,11 @@
                 <strong>HoshinoStudio Desktop</strong><span class="muted" id="about-context"></span>
                 <span class="muted" id="settings-about-ver">独立多工作区 Astro 博客桌面工作台</span>
               </div>
-<button type="button" id="copy-env" class="btn btn-soft" data-i18n="wb.copy"></button><a class="btn btn-soft" target="_blank" rel="noopener" href="https://github.com/Stlinosuke/HoshinoStudio/issues" data-i18n="wb.feedback"></a>              <a href="https://github.com/Stlinosuke/HoshinoStudio" target="_blank" rel="noopener noreferrer" class="btn btn-soft">GitHub ↗</a>
+            </div>
+            <div class="settings-row about-links">
+              <button type="button" id="about-log" class="btn btn-soft" data-i18n="pref.log"></button>
+              <button type="button" id="about-credits" class="btn btn-soft" data-i18n="pref.credits"></button>
+              <button type="button" id="copy-env" class="btn btn-soft" data-i18n="wb.copy"></button><a class="btn btn-soft" target="_blank" rel="noopener" href="https://github.com/Stlinosuke/HoshinoStudio/issues" data-i18n="wb.feedback"></a>              <a href="https://github.com/Stlinosuke/HoshinoStudio" target="_blank" rel="noopener noreferrer" class="btn btn-soft">GitHub ↗</a>
             </div>
           </div>
         </div>
@@ -1107,6 +1116,14 @@
       </div>
     </dialog>
 
+    <dialog id="confirm-dialog" class="glass-surface" aria-labelledby="confirm-title" aria-describedby="confirm-description">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-description"></p>
+      <div class="dialog-actions">
+        <button type="button" id="confirm-cancel" class="btn btn-soft"></button>
+        <button type="button" id="confirm-accept" class="btn"></button>
+      </div>
+    </dialog>
     <dialog id="text-dialog" class="glass-surface">
       <form method="dialog">
         <div class="dialog-header-row">

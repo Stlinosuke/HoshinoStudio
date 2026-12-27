@@ -23,13 +23,14 @@
 .notify-toast .notify-progress-fill { background: var(--notify-color); opacity: .7; }
 .notify-toast.is-info { --notify-color: var(--studio-accent); }
 
-#ws-transition { position: fixed; inset: 0; z-index: 1050; display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--overlay); }
-#ws-transition i, .busy-switch::before { content: ''; display: inline-block; width: 18px; height: 18px; border-radius: 50%;
+#ws-transition { position: fixed; inset: 0; z-index: 1050; -webkit-app-region: no-drag; display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--ambient), var(--overlay); }
+#ws-transition i { content: ''; display: inline-block; width: 18px; height: 18px; border-radius: 50%;
   border: 2px solid var(--studio-accent-soft); border-top-color: var(--studio-accent); animation: ws-spin .64s linear infinite; }
 @keyframes ws-spin { to { transform: rotate(1turn); } }
-#view-settings .settings-container { max-width: 780px; }
+#view-settings { padding-top: 0; }
+#view-settings .settings-container { max-width: 780px; padding-top: 20px; }
 #pref-nav { position: sticky; top: 0; display: flex; z-index: 6; padding: 5px; gap: 3px; margin-bottom: 18px;
-  background: var(--overlay); box-shadow: var(--glass-edge),var(--glass-cast); border-radius: 18px; overflow-x: auto; }
+  background: var(--overlay); box-shadow: var(--glass-edge),var(--glass-cast); border-radius: 0 0 18px 18px; overflow-x: auto; }
 #pref-nav .btn { flex: 1 0 auto; padding: 9px 12px; background: transparent; color: var(--studio-muted); }
 #pref-nav .chosen, #lanes .chosen, #model-pills .chosen { background: var(--studio-accent-soft); color: var(--studio-accent); font-weight: 600; }
 #view-settings .settings-section-title { margin-top: 22px; }
@@ -118,7 +119,7 @@
 @media (max-width: 850px) {
   .paired-previews { grid-template-columns: 1fr; }
 }
-@media (prefers-reduced-motion: reduce) { #ws-transition i, .busy-switch::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #ws-transition i { animation: none; } }
 
 #deploy-drawer.sync-only .deploy-grid, #deploy-drawer:not(.sync-only) .branch-bar { display: none; }
 #deploy-drawer.sync-only { bottom: auto; max-height: calc(100vh - 64px); }
@@ -146,3 +147,93 @@
 @keyframes reveal-drawer { from { opacity: 0; transform: translateX(22px); } }
 @keyframes reveal-merge { from { opacity: 0; transform: translateY(-12px); } }
 @keyframes join-path { 0%,100% { stroke-dasharray: 6 5; } from { stroke-dashoffset: -44; } to { stroke-dashoffset: 0; } }
+
+/* Settings and high-priority dialogs */
+#view-settings .settings-row-info > .muted { line-height: 1.45; }
+#view-settings .identity-line, #view-settings .about-links { display: flex; align-items: center; gap: 8px; }
+#view-settings .about-links { justify-content: flex-start; }
+.about-links a { text-decoration: none; }
+#identity-toggle { height: 24px; width: 26px; flex: none; color: var(--studio-muted); }
+#identity-toggle[aria-pressed=true] { color: var(--studio-accent); }
+#view-settings .scale-aa-sub { font-weight: 400; }
+#view-settings .scale-aa-box { min-width: 0; overflow-wrap: anywhere; }
+#view-settings .about-brand .settings-row-info { gap: 5px; }
+
+#confirm-dialog {
+  --panel-color: linear-gradient(155deg, #ffffffd6, #f6f9ffc7);
+  --panel-edge: #ffffffb8;
+  --panel-shadow: 0 20px 44px #0f172a24, inset 0 1px #ffffffe6;
+  --panel-filter: blur(26px) saturate(150%);
+  --ink: #111827;
+  --paper: #fff;
+  width: min(404px, calc(100vw - 36px)); max-height: calc(100vh - 48px);
+  border-radius: 18px; border: 1px solid var(--panel-edge);
+  padding: 22px 24px 20px; color: var(--studio-text);
+  background: var(--panel-color); box-shadow: var(--panel-shadow);
+  backdrop-filter: var(--panel-filter); overflow-wrap: anywhere;
+  -webkit-app-region: no-drag;
+}
+html.dark #confirm-dialog {
+  --panel-color: linear-gradient(155deg, #20293ad6, #161d2bc7);
+  --panel-edge: #ffffff24;
+  --panel-shadow: 0 24px 48px #0008, inset 0 1px #ffffff29;
+  --ink: #f3f4f6;
+  --paper: #181f2c;
+}
+html[data-material=crystal] #confirm-dialog {
+  --panel-color: linear-gradient(145deg, #ffffffc2, #eef5ffad);
+  --panel-edge: #ffffffd9;
+  --panel-shadow: 0 24px 52px #0f172a2e, inset 0 1.5px 1px #fffffff2, inset 0 0 0 2px #ffffff57;
+  --panel-filter: blur(32px) saturate(185%) contrast(104%);
+  background: var(--pointer-glow), var(--panel-color);
+}
+html.dark[data-material=crystal] #confirm-dialog {
+  --panel-color: linear-gradient(145deg, #263248c2, #172031b3);
+  --panel-edge: #ffffff3d;
+  --panel-shadow: 0 26px 56px #0009, inset 0 1.5px #ffffff47, inset 0 0 0 1.5px #ffffff14;
+}
+html[data-material=frosted] #confirm-dialog {
+  --panel-color: #fafbfdee; --panel-edge: #0f172a1c;
+  --panel-filter: blur(18px) saturate(110%); --panel-shadow: 0 18px 40px #0f172a29, 0 2px 6px #0f172a10;
+}
+html.dark[data-material=frosted] #confirm-dialog {
+  --panel-color: #181f2cf0; --panel-edge: #ffffff1f;
+  --panel-shadow: 0 22px 46px #0009, 0 2px 8px #0004;
+}
+#confirm-dialog::backdrop { background: #0f172a47; backdrop-filter: blur(3px); }
+html.dark #confirm-dialog::backdrop { background: #0307128f; backdrop-filter: blur(4px); }
+#confirm-title { margin: 0; font-size: calc(15.5px * var(--text-scale, 1)); font-weight: 650; line-height: 1.4; }
+#confirm-description { white-space: pre-line; margin: 8px 0 20px; line-height: 1.65; color: var(--studio-muted); font-size: calc(13px * var(--text-scale, 1)); }
+#confirm-dialog .dialog-actions { display: flex; justify-content: end; gap: 8px; flex-wrap: wrap; }
+#confirm-dialog .btn { min-width: 76px; border-radius: 10px; padding: 9px 16px; }
+#confirm-cancel { background: #ffffffb8; border: 1px solid #0f172a21; color: var(--ink); }
+html.dark #confirm-cancel { background: #ffffff14; border-color: #ffffff26; }
+#confirm-accept { background: var(--studio-accent); color: var(--studio-on-accent); }
+#confirm-dialog[data-tone=neutral] #confirm-accept { background: var(--ink); color: var(--paper); }
+#confirm-dialog[data-tone=danger] #confirm-accept { background: #dc2626; color: white; }
+html.dark #confirm-dialog[data-tone=danger] #confirm-accept { background: #ef4444; }
+#confirm-dialog .btn:hover:not(:disabled) { filter: brightness(.93); }
+#confirm-dialog .btn:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
+#confirm-dialog[aria-busy=true] #confirm-accept::before {
+  content: ''; height: 12px; width: 12px; border-radius: 50%; border: 2px solid currentColor;
+  border-right-color: transparent; animation: ws-spin .7s linear infinite;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.glass-economy) #confirm-dialog {
+    transition: opacity .22s, transform .22s cubic-bezier(.22,1,.36,1), --pointer-alpha .16s,
+      display .22s allow-discrete, overlay .22s allow-discrete;
+  }
+  html:not(.glass-economy) #confirm-dialog::backdrop {
+    transition: opacity .22s, display .22s allow-discrete, overlay .22s allow-discrete;
+  }
+  #confirm-dialog:not([open]) { opacity: 0; transform: translateY(8px) scale(.97); }
+  #confirm-dialog:not([open])::backdrop { opacity: 0; }
+  @starting-style {
+    #confirm-dialog[open] { opacity: 0; transform: translateY(8px) scale(.97); }
+    #confirm-dialog[open]::backdrop { opacity: 0; }
+  }
+}
+#confirm-dialog:not([open]) { pointer-events: none; }
+html.glass-economy[data-material] #confirm-dialog { background: var(--paper); box-shadow: 0 8px 24px #0002; backdrop-filter: none; }
+html.glass-economy #confirm-dialog::backdrop { backdrop-filter: none; }
+@media (prefers-reduced-motion: reduce) { #confirm-dialog[aria-busy=true] #confirm-accept::before { animation: none; } }

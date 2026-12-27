@@ -250,33 +250,65 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
   }
 
+  // 保留原生 dialog 的焦点限制与关闭后焦点恢复。只有确认按钮能执行任务。
   function askConfirm(message, opts = {}) {
-    const dialog = $('text-dialog');
-    const input = $('dialog-value');
-    const cancelBtn = $('dialog-cancel');
-    const okBtn = $('dialog-ok');
-    if (dialog.open) return Promise.resolve(false);
-    resetDialogChrome();
-    setDialogIcon(opts.icon || (opts.danger ? 'warning' : 'info'));
-    $('dialog-label').textContent = message;
-    input.hidden = true;
-    input.value = '';
-    if (opts.cancelText && cancelBtn) cancelBtn.textContent = opts.cancelText;
-    if (opts.okText && okBtn) okBtn.textContent = opts.okText;
-    if (opts.danger && okBtn) {
-      okBtn.classList.remove('btn-primary');
-      okBtn.classList.add('btn-danger');
-    }
+    const dialog = $('confirm-dialog');
+    const cancel = $('confirm-cancel');
+    const accept = $('confirm-accept');
+    if (dialog.open || dialog.oncancel || $('text-dialog').open) return Promise.resolve(false);
+    const tone = opts.danger ? 'danger' : opts.tone || 'primary';
+    dialog.dataset.tone = tone;
+    $('confirm-title').textContent = opts.title || opts.okText || t('common.confirm');
+    $('confirm-description').textContent = message;
+    cancel.hidden = !!opts.notice;
+    cancel.textContent = opts.cancelText || t('common.cancel');
+    accept.textContent = opts.okText || t('common.confirm');
+    accept.disabled = cancel.disabled = false;
     dialog.returnValue = '';
-    return new Promise((resolve) => {
+    return new Promise(resolve => {
+      let busy = false;
+      let outside = false;
+      const dismiss = () => { if (!busy && dialog.open) dialog.close('cancel'); };
+      const onBackdrop = e => {
+        const r = dialog.getBoundingClientRect();
+        return e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+      };
+      dialog.onpointerdown = e => { outside = onBackdrop(e); };
+      dialog.onclick = e => { if (outside && onBackdrop(e)) dismiss(); };
+      dialog.oncancel = e => { e.preventDefault(); dismiss(); };
+      dialog.onkeydown = e => {
+        if (e.key === 'Enter' && (busy || e.repeat || (tone === 'danger' && e.target !== accept))) e.preventDefault();
+      };
+      cancel.onclick = dismiss;
+      accept.onclick = async () => {
+        if (busy || !dialog.open) return;
+        if (!opts.run) return dialog.close('ok');
+        busy = true;
+        accept.disabled = cancel.disabled = true;
+        dialog.setAttribute('aria-busy', 'true');
+        accept.textContent = t('confirm.busy');
+        try {
+          await opts.run();
+          dialog.close('ok');
+          if (opts.success) pushNotification({ title: opts.success });
+        } catch (err) {
+          dialog.close('error');
+          reportFailure(err);
+        }
+      };
       dialog.addEventListener('close', () => {
-        const ok = dialog.returnValue === 'ok';
-        resetDialogChrome();
-        resolve(ok);
+        dialog.removeAttribute('aria-busy');
+        dialog.onpointerdown = dialog.onclick = dialog.oncancel = dialog.onkeydown = null;
+        cancel.onclick = accept.onclick = null;
+        resolve(dialog.returnValue === 'ok');
       }, { once: true });
       dialog.showModal();
-      (opts.danger ? cancelBtn : okBtn)?.focus();
+      (tone === 'danger' ? cancel : accept).focus({ preventScroll: true });
     });
+  }
+
+  function confirmTask(title, message, okText, run, tone = 'danger') {
+    return askConfirm(message, { title, okText, run, tone, success: t('confirm.done') });
   }
 
   function showNotice(message, okText = '', icon = 'warning') {
@@ -308,10 +340,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
   async function canLeave() {
     return !state.saving && (!state.dirty || await askConfirm(t('dialog.unsavedLeave'), {
-      okText: t('dialog.discardChanges'),
+      title: t('confirm.unsaved'), okText: t('dialog.discardChanges'),
       cancelText: t('dialog.keepEditing'),
       danger: true,
-      icon: 'warning',
     }));
   }
   function escapeHtml(str) {
@@ -363,17 +394,14 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   function switchView(view) {
+    if (!state.workspaceValid && !['settings', 'ai', 'editor'].includes(view)) view = 'editor';
+    if (view === state.activeView) return;
     if (state.activeView === 'posts') state.postScroll = $('view-posts').scrollTop;
     state.activeView = view;
     document.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.view === view));
     document.querySelectorAll('.view-pane').forEach((p) => {
       const isTarget = p.id === `view-${view}`;
       p.classList.toggle('hidden', !isTarget);
-      if (isTarget) {
-        p.classList.remove('view-enter');
-        void p.offsetWidth;
-        p.classList.add('view-enter');
-      }
     });
     updateRailIndicator();
 
@@ -382,7 +410,6 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     closeSlashMenu();
     closeDrawer();
     $('nav-rail').classList.remove('is-hover-open');
-    if (!state.workspaceValid && !['settings', 'ai', 'editor'].includes(view)) return switchView('editor');
 
     if (view === 'editor' && cmEditor) setTimeout(() => cmEditor.refresh(), 20);
     if (view === 'ai') syncAiPreviewPane();
@@ -1503,10 +1530,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       await showNotice(t('dialog.saveBeforeAction'));
       return;
     }
-    if (action === 'delete' && !(await askConfirm(t('dialog.confirmDeletePost', { title: post.title, file }), { okText: t('common.delete'), danger: true }))) return;
-    if (action === 'touch' && !(await askConfirm(`${post.title}\n${t('ui.touchHelp')}？`))) return;
     const ws = state.workspaceDir;
-    await api(action === 'delete' ? path : path + '/' + action, { method: action === 'delete' ? 'DELETE' : 'POST' });
+    const apply = () => api(action === 'delete' ? path : path + '/' + action, { method: action === 'delete' ? 'DELETE' : 'POST' });
+    if (action === 'delete') {
+      if (!await confirmTask(t('confirm.deletePost'), t('dialog.confirmDeletePost', { title: post.title, file }), t('common.delete'), apply)) return;
+    } else if (action === 'touch') {
+      if (!await confirmTask(post.title, t('ui.touchHelp'), t('common.confirm'), apply, 'primary')) return;
+    } else await apply();
     if (state.workspaceDir !== ws) return;
     if (state.current?.filename === file && !state.dirty && !state.saving) {
       if (action === 'delete') clearArticle();
@@ -1601,7 +1631,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   async function saveCurrent() {
-    if (!state.current || state.saving || state.switching || $('text-dialog').open) return;
+    if (!state.current || state.saving || state.switching || $('text-dialog').open || $('confirm-dialog').open) return;
     const draft = $('article-state').value === 'draft';
     const mode = draft === state.current.frontmatter.draft ? 'keep' : draft ? 'draft' : 'publish';
     const revision = state.revision;
@@ -1714,8 +1744,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     );
     $('media-grid').querySelectorAll('[data-del-img]').forEach((b) =>
       b.addEventListener('click', async () => {
-        if (!(await askConfirm(t('dialog.confirmDeleteImg', { name: b.dataset.delImg }), { okText: t('common.delete'), danger: true }))) return;
-        await api(`/api/images/${encodeURIComponent(b.dataset.delImg)}`, { method: 'DELETE' });
+        if (!await confirmTask(t('confirm.deleteImage'), t('dialog.confirmDeleteImg', { name: b.dataset.delImg }), t('common.delete'),
+            () => api(`/api/images/${encodeURIComponent(b.dataset.delImg)}`, { method: 'DELETE' }))) return;
         await loadImages();
         await refreshGitBadge();
       })
@@ -1781,8 +1811,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     $('friends-grid').querySelectorAll('[data-del-friend]').forEach((b) =>
       b.addEventListener('click', async () => {
-        if (!(await askConfirm(t('dialog.confirmDeleteFriend'), { okText: t('common.delete'), danger: true }))) return;
-        await api(`/api/friends/${b.dataset.delFriend}`, { method: 'DELETE' });
+        if (!await confirmTask(t('confirm.deleteFriend'), t('dialog.confirmDeleteFriend', { name:state.friends[b.dataset.delFriend].name }), t('common.delete'),
+            () => api(`/api/friends/${b.dataset.delFriend}`, { method: 'DELETE' }))) return;
         await loadFriends();
         await refreshGitBadge();
       })
@@ -2043,15 +2073,15 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
             commitDetailCache.clear();
             await loadPublishCenter();
           } else if (action === 'revert') {
-            if (!(await askConfirm(t('dialog.confirmRevert', { hash: hash.slice(0, 7) }), { icon: 'warning' }))) return;
-            await api('/api/git/revert', { method: 'POST', body: JSON.stringify({ hash }) });
+            if (!await confirmTask(t('publish.revert'), t('dialog.confirmRevert', { hash: hash.slice(0, 7) }), t('publish.revert'),
+                () => api('/api/git/revert', { method: 'POST', body: JSON.stringify({ hash }) }), 'primary')) return;
             setStatus(`Revert ${hash.slice(0, 7)}`);
             commitDetailCache.clear();
             await loadPublishCenter();
             await reloadAfterGitChange();
           } else if (action === 'reset') {
-            if (!(await askConfirm(t('dialog.confirmReset', { hash: hash.slice(0, 7) }), { okText: t('dialog.confirmResetBtn'), danger: true }))) return;
-            await api('/api/git/reset', { method: 'POST', body: JSON.stringify({ hash, mode: 'soft' }) });
+            if (!await confirmTask(t('publish.reset'), t('dialog.confirmReset', { hash: hash.slice(0, 7) }), t('dialog.confirmResetBtn'),
+                () => api('/api/git/reset', { method: 'POST', body: JSON.stringify({ hash, mode: 'soft' }) }))) return;
             setStatus(`Reset -> ${hash.slice(0, 7)}`);
             commitDetailCache.clear();
             await loadPublishCenter();
@@ -2176,52 +2206,58 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const tag = $('commit-tag-input').value.trim();
     if (!paths.length) return setStatus(t('wb.choose'));
     if (!summary) return $('commit-msg-input').focus();
-    if (push && !(await askConfirm(t('dialog.confirmPush', { branch, remote })))) return;
-    publishing = true;
-    $('view-publish').inert = true;
-    try {
-      if (push && prefs.build) {
-        setStatus(t('publish.building'));
-        const check = await api('/api/git/build', { method: 'POST' });
-        if (!check.ok) return pushNotification({ type:'error', title:t('notify.buildFailTitle'), body:check.summary, detail:check.output });
+    const run = async () => {
+      publishing = true;
+      $('view-publish').inert = true;
+      try {
+        if (push && prefs.build) {
+          setStatus(t('publish.building'));
+          const check = await api('/api/git/build', { method: 'POST' });
+          if (!check.ok) return pushNotification({ type:'error', title:t('notify.buildFailTitle'), body:check.summary, detail:check.output });
+        }
+        const res = await api('/api/git/commit', { method:'POST', body:JSON.stringify({
+          message: type + ': ' + summary, tag, paths, branch
+        }) });
+        $('commit-msg-input').value = $('commit-tag-input').value = '';
+        $('tag-box').open = false;
+        state.expandedCommitHash = null;
+        commitDetailCache.clear();
+        pushNotification({ type:'success', title:t('notify.commitOkTitle'),
+          body:t(tag ? 'notify.commitOkTagBody' : 'notify.commitOkBody', { branch, tag }), detail:res.commitOut });
+        if (push) {
+          const result = await api('/api/git/push', { method:'POST', body:JSON.stringify({ remote, branch, pushTags:!!tag }) });
+          pushNotification({ type:'success', title:t('notify.pushOkTitle'), body:formatPushSuccess(branch, remote), detail:result.pushOut });
+        }
+      } catch (err) { reportFailure(err); }
+      finally {
+        publishing = false;
+        $('view-publish').inert = false;
+        await loadPublishCenter();
       }
-      const res = await api('/api/git/commit', { method:'POST', body:JSON.stringify({
-        message: type + ': ' + summary, tag, paths, branch
-      }) });
-      $('commit-msg-input').value = $('commit-tag-input').value = '';
-      $('tag-box').open = false;
-      state.expandedCommitHash = null;
-      commitDetailCache.clear();
-      pushNotification({ type:'success', title:t('notify.commitOkTitle'),
-        body:t(tag ? 'notify.commitOkTagBody' : 'notify.commitOkBody', { branch, tag }), detail:res.commitOut });
-      if (push) {
-        const result = await api('/api/git/push', { method:'POST', body:JSON.stringify({ remote, branch, pushTags:!!tag }) });
-        pushNotification({ type:'success', title:t('notify.pushOkTitle'), body:formatPushSuccess(branch, remote), detail:result.pushOut });
-      }
-    } catch (err) { reportFailure(err); }
-    finally {
-      publishing = false;
-      $('view-publish').inert = false;
-      await loadPublishCenter();
-    }
+    };
+    if (!push) return run();
+    return askConfirm(t('confirm.publishInfo', { n:paths.length, branch, remote }),
+      { title:t('confirm.publish'), okText:t('wb.publish'), run });
   }
   async function mergeBranch(source, target) {
     if (publishing || state.switching) return;
     if (state.dirty || state.saving) return setStatus(t('wb.cleanMerge'));
-    if (!(await askConfirm(`${source} → ${target}\n${t('wb.mergeAsk')}`))) return;
-    publishing = true;
-    $('view-publish').inert = true;
-    try {
-      await api('/api/git/merge', { method:'POST', body:JSON.stringify({ source, target }) });
-      await reloadAfterGitChange();
-      state.expandedCommitHash = null;
-      state.historyScope = 'local';
-      $('history-search').value = '';
-      await loadPublishCenter();
-      $('git-history-list').firstElementChild?.classList.add('just-merged');
-      pushNotification({ title:t('wb.saved'), body:source + ' → ' + target });
-    } catch (err) { reportFailure(err); }
-    finally { publishing = false; $('view-publish').inert = false; }
+    const run = async () => {
+      publishing = true;
+      $('view-publish').inert = true;
+      try {
+        await api('/api/git/merge', { method:'POST', body:JSON.stringify({ source, target }) });
+        await reloadAfterGitChange();
+        state.expandedCommitHash = null;
+        state.historyScope = 'local';
+        $('history-search').value = '';
+        await loadPublishCenter();
+        $('git-history-list').firstElementChild?.classList.add('just-merged');
+        pushNotification({ title:t('wb.saved'), body:source + ' → ' + target });
+      } catch (err) { reportFailure(err); }
+      finally { publishing = false; $('view-publish').inert = false; }
+    };
+    return askConfirm(`${source} → ${target}\n${t('wb.mergeAsk')}`, { title:t('wb.merge'), okText:t('wb.merge'), run });
   }
 
   function initPublishing() {
@@ -2350,8 +2386,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
       $('remotes-list').querySelectorAll('[data-del-remote]').forEach((b) =>
         b.addEventListener('click', async () => {
-          if (!(await askConfirm(t('dialog.confirmDelRemote', { name: b.dataset.delRemote }), { okText: t('common.delete'), danger: true }))) return;
-          await api(`/api/deploy/remotes/${encodeURIComponent(b.dataset.delRemote)}`, { method: 'DELETE' });
+          if (!await confirmTask(t('confirm.deleteRemote'), t('dialog.confirmDelRemote', { name: b.dataset.delRemote }), t('wb.remove'),
+              () => api(`/api/deploy/remotes/${encodeURIComponent(b.dataset.delRemote)}`, { method: 'DELETE' }), 'neutral')) return;
           await loadPublishCenter();
         })
       );
@@ -2429,8 +2465,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       updateSelection();
       $('git-files-list').querySelectorAll('[data-discard]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-          if (!(await askConfirm(t('dialog.confirmDiscardFile', { path: btn.dataset.discard }), { okText: t('dialog.confirmDiscardBtn'), danger: true }))) return;
-          await api('/api/git/discard', { method: 'POST', body: JSON.stringify({ path: btn.dataset.discard }) });
+          if (!await confirmTask(t('dialog.confirmDiscardBtn'), t('dialog.confirmDiscardFile', { path: btn.dataset.discard }), t('dialog.confirmDiscardBtn'),
+              () => api('/api/git/discard', { method: 'POST', body: JSON.stringify({ path: btn.dataset.discard }) }))) return;
           await loadPublishCenter();
           await reloadAfterGitChange();
         });
@@ -2790,7 +2826,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       return;
     }
     if (provider !== 'ollama' && !serverHasAiKey) {
-      if (await askConfirm(t('dialog.needAiKey'), { okText: t('dialog.goSettings'), icon: 'warning' })) {
+      if (await askConfirm(t('dialog.needAiKey'), { title:t('wb.ai'), okText: t('dialog.goSettings') })) {
         switchView('settings');
       }
       return;
@@ -3393,11 +3429,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         e.stopPropagation();
         const id = btn.dataset.wsDropRemove;
         closeFloatingMenu();
-        if (!(await askConfirm(t('dialog.confirmRemoveWs'), { okText: t('common.delete'), danger: true }))) return;
-        if (id === state.activeWorkspaceId && !(await canLeave())) return;
-        await api(`/api/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
-        await loadWorkbenchData();
-        if (state.activeView === 'settings') await renderSettingsWorkspaces();
+        await removeWorkspace(id);
       });
     });
 
@@ -3407,10 +3439,20 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
   }
 
+  async function removeWorkspace(id) {
+    const entry = state.workspaces.find(w => w.id === id);
+    if (!entry || publishing || state.switching) return;
+    if (id === state.activeWorkspaceId && !(await canLeave())) return;
+    await confirmTask(t('confirm.remove'), t('confirm.removeInfo', { name:entry.name }), t('wb.remove'), async () => {
+      await api('/api/workspaces/' + encodeURIComponent(id), { method:'DELETE' });
+      await loadWorkbenchData();
+      if (state.activeView === 'settings') await Promise.all([renderSettingsWorkspaces(), refreshIdentity()]);
+    }, 'neutral');
+  }
+
   async function changeWorkspace(id) {
     if (publishing || state.switching || (id && id === state.activeWorkspaceId) || !(await canLeave())) return;
     const settings = state.activeView === 'settings';
-    const target = [...document.querySelectorAll('[data-ws-activate]')].find(b => b.dataset.wsActivate === id) || $('settings-add-ws-btn');
     const overlay = $('ws-transition');
     const y = $('view-settings').scrollTop;
     state.switching = true;
@@ -3421,20 +3463,23 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         if (!dir) return;
       }
       document.body.inert = true;
-      if (settings) target.classList.add('busy-switch');
-      else overlay.classList.remove('hidden');
-      const delay = new Promise(resolve => setTimeout(resolve, reduceEffects.matches ? 0 : 450));
+      overlay.classList.remove('hidden');
+      const delay = new Promise(resolve => setTimeout(resolve, reduceEffects.matches ? 0 : 700));
+      // 遮罩先覆盖旧页面，待新内容就绪后再揭开，避免直接露出壁纸。
+      const animate = !reduceEffects.matches && !readGlassOptions().performance;
+      if (animate) await overlay.animate({ opacity: [0, 1] }, { duration: 110, easing: 'ease-out' }).finished;
       await api(id ? '/api/workspaces/activate' : '/api/workspace', { method: 'POST', body: JSON.stringify(id ? { id } : { dir }) });
-      await Promise.all([loadWorkbenchData(), delay]);
+      await loadWorkbenchData();
       if (settings) {
         await Promise.all([renderSettingsWorkspaces(), refreshIdentity()]);
         $('view-settings').scrollTop = y;
       }
-      const panel = settings ? $('settings-ws-list') : $('view-' + state.activeView);
-      if (!reduceEffects.matches && !readGlassOptions().performance) panel.animate({opacity:[.35,1]},200);
+      await delay;
+      if (animate) {
+        await overlay.animate({ opacity: [1, 0] }, { duration: 180, easing: 'ease-out' }).finished;
+      }
     } catch (err) { reportFailure(err); }
     finally {
-      target.classList.remove('busy-switch');
       overlay.classList.add('hidden');
       state.switching = false;
       document.body.inert = false;
@@ -3717,6 +3762,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       state.workspaces = data.workspaces || [];
       state.activeWorkspaceId = data.activeWorkspaceId || '';
     } catch {}
+    const current = state.workspaces.find(w => w.id === state.activeWorkspaceId);
+    $('about-context').textContent = t('pref.context', { name:current?.name || '—', n:state.workspaces.length });
     if (!state.workspaces.length) {
       host.innerHTML = `<div class="settings-row"><span class="muted">尚未添加工作区，请点击下方按钮添加本地博客目录</span></div>`;
       return;
@@ -3759,15 +3806,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       menu.firstElementChild.onclick = () => renameWorkspace(id);
       menu.lastElementChild.onclick = async () => {
         closeFloatingMenu();
-        if (!(await askConfirm(t('dialog.confirmRemoveWs'), { okText: t('common.delete'), danger: true }))) return;
-        if (id === state.activeWorkspaceId && !(await canLeave())) return;
-        await api('/api/workspaces/' + encodeURIComponent(id), { method: 'DELETE' });
-        await loadWorkbenchData();
-        await renderSettingsWorkspaces();
+        await removeWorkspace(id);
       };
       showMenu(menu, b, true);
     });
-    $('about-context').textContent = [$('workspace-name').textContent, state.workspaces.length + ' · ' + t('wb.work')].join('   /   ');
   }
 
   function reportFailure(error) {
@@ -3815,10 +3857,32 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     syncPrefs();
   }
 
+  let identityRequest = 0, emailTimer;
   async function refreshIdentity() {
     const ws = state.workspaceDir;
+    const request = ++identityRequest;
+    clearTimeout(emailTimer);
+    const toggle = $('identity-toggle');
+    toggle.classList.add('hidden');
+    toggle.setAttribute('aria-pressed', 'false');
+    toggle.onclick = toggle.onblur = null;
+    $('identity-value').textContent = '…';
     const id = ws && await api('/api/git/identity').catch(() => null);
-    if (ws === state.workspaceDir) $('identity-value').textContent = id ? [id.name,id.email].filter(Boolean).join(' · ') || '—' : '—';
+    if (request !== identityRequest || ws !== state.workspaceDir) return;
+    const email = id?.email || '';
+    const at = email.lastIndexOf('@');
+    const masked = at > 0 ? email.slice(0, Math.min(2, at - 1)) + '***' + email.slice(at) : email && '***';
+    const show = reveal => {
+      clearTimeout(emailTimer);
+      $('identity-value').textContent = [id?.name, reveal ? email : masked].filter(Boolean).join(' · ') || t('pref.noIdentity');
+      toggle.setAttribute('aria-pressed', String(reveal));
+      if (reveal) emailTimer = setTimeout(() => show(false), 6000);
+    };
+    show(false);
+    toggle.classList.toggle('hidden', !email);
+    toggle.setAttribute('aria-label', t('pref.email'));
+    toggle.onclick = () => show(toggle.getAttribute('aria-pressed') !== 'true');
+    toggle.onblur = () => show(false);
   }
 
   function restorePrefs(input) {
@@ -3841,21 +3905,38 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const nav = $('pref-nav');
     const tabs = [...nav.children];
     const sections = tabs.map(btn => $(btn.id.replace('nav-', 'sec-')));
-    let frame;
+    const content = nav.parentElement;
+    let frame, stops = [];
     function follow() {
       frame = 0;
-      const top = nav.getBoundingClientRect().bottom + 24;
-      const index = panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 2 ? tabs.length - 1 :
-        Math.max(0, sections.findLastIndex(el => el.getBoundingClientRect().top <= top));
-      tabs.forEach((btn,i) => btn.classList.toggle('chosen', i === index));
+      const y = panel.scrollTop;
+      const index = Math.max(0, stops.findLastIndex(stop => stop <= y + 1));
+      tabs.forEach((btn, i) => btn.classList.toggle('chosen', i === index));
     }
-    tabs.forEach((btn,i) => btn.onclick = () => {
-      const stickyBottom = panel.getBoundingClientRect().top + parseFloat(getComputedStyle(panel).paddingTop) + nav.offsetHeight;
-      panel.scrollBy({ top: i ? sections[i].getBoundingClientRect().top - stickyBottom - 12 : -panel.scrollTop,
+    function measureSections() {
+      if (!panel.clientHeight) return;
+      const style = getComputedStyle(panel);
+      const inset = parseFloat(style.paddingTop) + nav.offsetHeight + 12;
+      const origin = panel.getBoundingClientRect().top + panel.clientTop + inset - panel.scrollTop;
+      stops = sections.map((section, i) => i ? section.getBoundingClientRect().top - origin : 0);
+      // 只补足末栏对齐导航所缺的距离。观察内容盒，避免补白触发循环测量。
+      const end = content.lastElementChild.getBoundingClientRect().bottom;
+      const remaining = end - origin - stops.at(-1);
+      const extra = panel.clientHeight - inset - parseFloat(style.paddingBottom) - remaining;
+      content.style.paddingBottom = Math.max(0, Math.ceil(extra)) + 'px';
+      scheduleFollow();
+    }
+    function scheduleFollow() {
+      if (!frame) frame = requestAnimationFrame(follow);
+    }
+    tabs.forEach((btn, i) => btn.onclick = () => {
+      measureSections();
+      panel.scrollTo({ top: stops[i],
         behavior: reduceEffects.matches || readGlassOptions().performance ? 'instant' : 'smooth' });
     });
-    panel.addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(follow); }, { passive:true });
-    new ResizeObserver(follow).observe(nav);
+    panel.addEventListener('scroll', scheduleFollow, { passive:true });
+    const layoutObserver = new ResizeObserver(measureSections);
+    for (const el of [panel, nav, content]) layoutObserver.observe(el);
     syncPrefs();
     for (const el of panel.querySelectorAll('[data-pref]')) {
       el.onchange = () => {
@@ -3877,6 +3958,11 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('color-hex').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
     $('color-reset').onclick = () => chooseColor('#3b82f6');
     $('identity-reload').onclick = refreshIdentity;
+    $('connection-result').textContent = t('pref.connect');
+    const about = (title, message) => askConfirm(message, { title, notice:true, okText:t('confirm.close'), tone:'neutral' });
+    $('about-log').onclick = () => about(t('pref.log') + ' · v' + state.appVersion, t('pref.notes'));
+    $('about-credits').onclick = () => about(t('pref.credits'),
+      t('pref.thanks') + '\n\nAstro · Electron · Bootstrap Icons\nCodeMirror · Marked · KaTeX\nSharp · gray-matter · Git');
     $('test-model').onclick = async e => {
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -3913,7 +3999,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         if (file.size > 65536) throw Error();
         const data = JSON.parse(await file.text());
         if (data.version !== 1 || !data.prefs || typeof data.prefs !== 'object' || Array.isArray(data.prefs) || !['soft','crystal','frosted'].includes(data.material)) throw Error();
-        if (!await askConfirm(t('wb.confirmImport'))) return;
+        if (!await askConfirm(t('wb.confirmImport'), { title:t('confirm.import'), okText:t('wb.import') })) return;
         restorePrefs(data.prefs);
         syncPrefs();
         syncThemeIcons();
@@ -3933,7 +4019,11 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     };
     panel.addEventListener('change', e => {
       if (e.target.matches('#setting-lang,#setting-font-scale,#setting-pure-black,.font-pair select')) persistPreferences();
-      if (e.target.id === 'setting-lang') renderSettingsWorkspaces();
+      if (e.target.id === 'setting-lang') {
+        $('connection-result').textContent = t('pref.connect');
+        renderSettingsWorkspaces();
+        refreshIdentity();
+      }
     });
     document.addEventListener('click', e => {
       if (e.target.closest('[data-set-theme],[data-color-style],#theme-btn,#font-scale-reset')) persistPreferences();
@@ -3999,7 +4089,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (!e.target.closest('#meta-panel, #toggle-meta-btn, #component-menu-btn, #component-popover, #cover-modal')) closePanels();
     }, true);
     document.addEventListener('keydown', e => {
-      if (e.key !== 'Escape' || $('text-dialog').open) return;
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
       clearTimeout(hoverTimer);
       if (activeFloatingMenu) return closeFloatingMenu(true);
       if (!$('slash-menu').classList.contains('hidden')) return closeSlashMenu();
@@ -4039,6 +4129,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (window.hoshinoDesktop?.onRequestClose) {
       let closeDialogPending = false;
       window.hoshinoDesktop.onRequestClose(async () => {
+        if ($('confirm-dialog').open || state.switching) return;
         if (!state.dirty && !state.saving) {
           window.hoshinoDesktop.confirmClose?.();
           return;
@@ -4047,10 +4138,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         closeDialogPending = true;
         try {
           const ok = await askConfirm(t('dialog.unsavedClose'), {
-            okText: t('dialog.discardChanges'),
+            title: t('confirm.unsaved'), okText: t('dialog.discardChanges'),
             cancelText: t('dialog.keepEditing'),
             danger: true,
-            icon: 'warning',
           });
           if (ok) {
             state.dirty = false;
@@ -4287,7 +4377,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('cancel-card-modal').addEventListener('click', closeCardModal);
     $('delete-card-modal')?.addEventListener('click', async () => {
       if (!activeCardEdit?.range) return;
-      if (!(await askConfirm(t('dialog.confirmDeleteComp'), { okText: t('common.delete'), danger: true }))) return;
+      if (!(await askConfirm(t('dialog.confirmDeleteComp'), { title:t('confirm.deleteComponent'), okText: t('common.delete'), danger: true }))) return;
       replaceSourceRange(activeCardEdit.range.start, activeCardEdit.range.end, '');
       closeCardModal();
     });
@@ -4445,9 +4535,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (!others.length) return showNotice(t('dialog.noOtherBranches'));
       const target = await askText(`${t('publish.delBranch')} (${others.join(', ')})`, others[0]);
       if (!target || !target.trim()) return;
-      if (!(await askConfirm(t('dialog.confirmDelBranch', { name: target.trim() }), { okText: t('common.delete'), danger: true }))) return;
+      if (!await confirmTask(t('confirm.deleteBranch'), t('dialog.confirmDelBranch', { name:target.trim() }), t('common.delete'),
+          () => api('/api/git/branches/delete', { method:'POST', body:JSON.stringify({ name:target.trim() }) }))) return;
       try {
-        await api('/api/git/branches/delete', { method: 'POST', body: JSON.stringify({ name: target.trim() }) });
         await loadPublishCenter();
       } catch (err) { await showNotice(err.message); }
     });
@@ -4575,25 +4665,29 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('do-push-btn').addEventListener('click', async () => {
       const remote = $('git-remote-select')?.value || 'origin';
       const branch = state.currentBranch || '';
-      if (!(await askConfirm(t('dialog.confirmPush', { branch: branch || 'HEAD', remote })))) return;
-      try {
-        const res = await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote, branch, pushTags: true }) });
-        pushNotification({
-          type: 'success',
-          title: t('notify.pushOkTitle'),
-          body: formatPushSuccess(branch, remote),
-          detail: res.pushOut || '',
-        });
-        commitDetailCache.clear();
-        await loadPublishCenter();
-      } catch (err) {
-        pushNotification({
-          type: 'error',
-          title: t('notify.pushFailTitle'),
-          body: err.message,
-          detail: err.message,
-        });
-      }
+      const run = async () => {
+        try {
+          const res = await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote, branch, pushTags: true }) });
+          pushNotification({
+            type: 'success',
+            title: t('notify.pushOkTitle'),
+            body: formatPushSuccess(branch, remote),
+            detail: res.pushOut || '',
+          });
+          commitDetailCache.clear();
+          await loadPublishCenter();
+        } catch (err) {
+          pushNotification({
+            type: 'error',
+            title: t('notify.pushFailTitle'),
+            body: err.message,
+            detail: err.message,
+          });
+        }
+      };
+      await askConfirm(t('dialog.confirmPush', { branch:branch || 'HEAD', remote }), {
+        title:t('confirm.push'), okText:t('wb.push'), run
+      });
     });
     $('remote-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -4791,12 +4885,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (state.debugLogDir) window.hoshinoDesktop?.openPath?.(state.debugLogDir);
     });
     $('setting-clear-logs')?.addEventListener('click', async () => {
-      if (!(await askConfirm(t('dialog.confirmClearLogs'), { okText: t('settings.clearLogs'), danger: true }))) return;
-      try {
+      await confirmTask(t('confirm.clear'), t('dialog.confirmClearLogs'), t('settings.clearLogs'), async () => {
         const res = await api('/api/debug/logs', { method: 'DELETE' });
         applyDebugConfigState(res);
-        setStatus(res.removed ? `${t('settings.clearLogs')}: ${res.removed}` : t('ui.clean'));
-      } catch (err) { await showNotice(err.message); }
+      });
     });
   }
 
@@ -4862,7 +4954,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if ($('settings-about-ver')) $('settings-about-ver').textContent = `v${meta.version} · ${t('settings.aboutDesc')}`;
     state.workspaces = meta.workspaces || [];
     state.activeWorkspaceId = meta.activeWorkspaceId || '';
-    if (meta.hasCustomBg) applyCustomBackground(`/api/custom-bg?t=${Date.now()}`);
+    if (meta.hasCustomBg && !$('custom-bg-layer').classList.contains('has-bg')) applyCustomBackground('/api/custom-bg');
     if ($('workspace-name')) {
       $('workspace-name').textContent = meta.workspaceName || t('top.workspace');
     }
@@ -4887,9 +4979,11 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     renderStartPage();
     if (state.activeView === 'posts') renderPostsDashboard();
     if (state.activeView === 'publish') await loadPublishCenter();
-    if (state.activeView === 'friends') loadFriends();
+    if (state.activeView === 'friends') await loadFriends();
     if (state.activeView === 'ai') syncAiPreviewPane();
-    Promise.all([loadImages(), state.activeView !== 'publish' && refreshGitBadge()]).catch(() => {});
+    if (state.activeView !== 'publish') refreshGitBadge();
+    if (state.activeView === 'media') await loadImages();
+    else loadImages().catch(() => {});
   }
 
   async function init() {
