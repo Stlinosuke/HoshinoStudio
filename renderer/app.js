@@ -64,22 +64,51 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     statusTimer = setTimeout(() => { bar.hidden = true; }, 3600);
   }
 
-  // Electron 不支持 window.prompt，用同一表单处理文本输入。
+  // Electron 不支持 window.prompt，且原生 window.confirm 在 Windows 下会导致输入框失焦锁死，统一用页内 <dialog> 处理。
   function askText(label, initial = '') {
     const dialog = $('text-dialog');
+    const input = $('dialog-value');
     if (dialog.open) return Promise.resolve(null);
     $('dialog-label').textContent = label;
-    $('dialog-value').value = initial;
+    input.hidden = false;
+    input.disabled = false;
+    input.readOnly = false;
+    input.value = initial;
     dialog.returnValue = '';
     return new Promise((resolve) => {
-      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' ? $('dialog-value').value : null), { once: true });
+      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' ? input.value : null), { once: true });
       dialog.showModal();
-      $('dialog-value').select();
+      input.focus();
+      input.select();
+      requestAnimationFrame(() => {
+        if (dialog.open) {
+          input.focus();
+          if (initial) input.select();
+        }
+      });
     });
   }
 
-  function canLeave() {
-    return !state.saving && (!state.dirty || confirm('当前文章有未保存的更改，确定放弃吗？'));
+  function askConfirm(message) {
+    const dialog = $('text-dialog');
+    const input = $('dialog-value');
+    if (dialog.open) return Promise.resolve(false);
+    $('dialog-label').textContent = message;
+    input.hidden = true;
+    input.value = '';
+    dialog.returnValue = '';
+    return new Promise((resolve) => {
+      dialog.addEventListener('close', () => {
+        input.hidden = false;
+        resolve(dialog.returnValue === 'ok');
+      }, { once: true });
+      dialog.showModal();
+      dialog.querySelector('button[value="ok"]')?.focus();
+    });
+  }
+
+  async function canLeave() {
+    return !state.saving && (!state.dirty || await askConfirm('当前文章有未保存的更改，确定放弃吗？'));
   }
   function escapeHtml(str) {
     return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -1194,7 +1223,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   async function openPost(filename, refresh = false) {
-    if (state.saving || (!refresh && !canLeave())) return false;
+    if (state.saving || (!refresh && !(await canLeave()))) return false;
     const revision = state.revision;
     const id = ++state.openId;
     const { post } = await api(`/api/posts/${encodeURIComponent(filename)}`);
@@ -1279,7 +1308,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   async function createNewPost() {
-    if (!canLeave()) return;
+    if (!(await canLeave())) return;
     const title = await askText(t('ui.postTitle'));
     if (!title || !title.trim()) return;
     const workspace = state.workspaceDir;
@@ -2689,8 +2718,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         e.stopPropagation();
         const id = btn.dataset.wsDropRemove;
         closeFloatingMenu();
-        if (!confirm('仅从列表中移除该工作区，不会删除磁盘文件，确认继续？')) return;
-        if (id === state.activeWorkspaceId && !canLeave()) return;
+        if (!(await askConfirm('仅从列表中移除该工作区，不会删除磁盘文件，确认继续？'))) return;
+        if (id === state.activeWorkspaceId && !(await canLeave())) return;
         await api(`/api/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
         await loadWorkbenchData();
         if (state.activeView === 'settings') await renderSettingsWorkspaces();
@@ -2704,7 +2733,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   async function changeWorkspace(id) {
-    if (state.switching || (id && id === state.activeWorkspaceId) || !canLeave()) return;
+    if (state.switching || (id && id === state.activeWorkspaceId) || !(await canLeave())) return;
     state.switching = true;
     document.body.inert = true;
     try {
@@ -3044,8 +3073,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     );
     host.querySelectorAll('[data-ws-remove]').forEach((b) =>
       b.addEventListener('click', async () => {
-        if (!confirm('仅从列表中移除该工作区，不会删除磁盘文件，确认继续？')) return;
-        if (b.dataset.wsRemove === state.activeWorkspaceId && !canLeave()) return;
+        if (!(await askConfirm('仅从列表中移除该工作区，不会删除磁盘文件，确认继续？'))) return;
+        if (b.dataset.wsRemove === state.activeWorkspaceId && !(await canLeave())) return;
         await api(`/api/workspaces/${encodeURIComponent(b.dataset.wsRemove)}`, { method: 'DELETE' });
         await loadWorkbenchData();
         await renderSettingsWorkspaces();
@@ -3197,6 +3226,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('start-action').onclick = () => state.workspaceValid ? create() : changeWorkspace();
     $('new-post-btn').onclick = $('dash-new-post-btn').onclick = create;
     $('dialog-cancel').onclick = () => $('text-dialog').close();
+    $('dialog-value').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.isComposing) e.preventDefault();
+    });
     $('search-posts').addEventListener('input', renderEditorPostList);
     $('save-post').onclick = saveCurrent;
     $('article-state').onchange = () => markDirty();

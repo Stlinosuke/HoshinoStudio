@@ -13,6 +13,13 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-27 | v2.0.3 | Gemini（Antigravity）
+
+- 关联提交: eef7b15（弹窗输入与焦点修复）。正式版本提交由 `v2.0.3` 标签标识。
+- 修复 `v2.0.2` 新建文章弹窗（`#text-dialog`）无法输入标题的 Bug：在 `askText()` 中补充显式 `focus()` + `requestAnimationFrame` 兜底、拦截中文输入法 `isComposing` 回车误提交，为弹窗补充 `-webkit-app-region: no-drag; user-select: text`，并新增页内 `askConfirm()` 替换 `canLeave()` 与移除工作区中的原生 `window.confirm()`（避免 Windows Electron 下原生弹窗导致主窗口失去键盘焦点）。
+- 踩坑提醒：Windows Electron 无边框窗口内严禁再使用原生 `window.alert()` / `window.confirm()` / `window.prompt()`，统一走页内 `<dialog>`。已通过 `npm run check` 语法校验。
+- 交接建议：下一阶段可按规划推进 2.0 线轻量功能（文章快照时光机）或启动下一大版本功能（`ELECTRON_RUN_AS_NODE=1` 打包 `.exe` + 零基础建站向导 + 站点体检）。
+
 ### 2026-12-27 | v2.0.2 | GPT（Codex）
 
 - 关联提交: dcd4c04（工具栏修复）。正式版本提交由 `v2.0.2` 标签标识。
