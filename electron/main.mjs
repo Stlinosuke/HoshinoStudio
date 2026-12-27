@@ -1,3 +1,4 @@
+import { preferences } from '../renderer/preferences.js';
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +44,8 @@ function loadConfig() {
       configState = { workspaces: valid, activeWorkspaceId: activeId };
       if (MATERIALS.has(raw.material)) configState.material = raw.material;
       if (validListWidth(raw.listWidth)) configState.listWidth = raw.listWidth;
+      if (raw.preferences) configState.preferences = preferences(raw.preferences);
+      if (configState.preferences?.reopen === false) configState.activeWorkspaceId = '';
       configState.glass = parseGlassOptions(raw.glass);
       configState.debugLogging = Boolean(raw.debugLogging);
       return;
@@ -226,7 +229,16 @@ ipcMain.handle('window:setListWidth', (event, width) => {
   configState.listWidth = width;
   return persistConfig();
 });
+ipcMain.handle('window:preferences', (event, input) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame) return false;
+  const previous = configState.preferences;
+  configState.preferences = preferences(input);
+  if (persistConfig()) return true;
+  configState.preferences = previous;
+  return false;
+});
 ipcMain.handle('window:getState', () => ({
+  preferences: configState.preferences,
   listWidth: configState.listWidth,
   material: configState.material,
   glass: configState.glass,

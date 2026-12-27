@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="/vendor/codemirror/addon/fold/foldgutter.css" />
     <link rel="stylesheet" href="/api/blog-styles.css" />
     <link rel="stylesheet" href="/studio/studio.css" />
+    <link rel="stylesheet" href="/studio/workbench.css" />
     <script>
       (() => {
         if (localStorage.getItem('hoshino-studio-theme') === 'dark') {
@@ -459,13 +460,10 @@
                 <svg class="page-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="12" r="3"/><path d="M6 9v6"/><path d="M9 6h3a3 3 0 0 1 3 3v0"/></svg>
                 <span data-i18n="publish.title">版本与部署</span>
               </h2>
+              <select id="git-branch-select" class="branch-select"></select>
               <p id="git-branch-info" class="muted">分支：main</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button id="refresh-git-btn" class="btn btn-soft">
-                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-                <span data-i18n="publish.refresh">刷新</span>
-              </button>
               <button id="start-preview-btn" class="btn btn-soft">
                 <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
                 <span data-i18n="publish.preview">本地预览</span>
@@ -474,6 +472,7 @@
                 <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                 <span data-i18n="publish.build">构建检查</span>
               </button>
+<button type="button" id="sync-open" class="btn btn-soft" data-i18n="wb.sync"></button><button type="button" id="deploy-open" class="btn btn-soft" data-i18n="wb.deploy"></button>
             </div>
           </div>
 
@@ -482,10 +481,57 @@
             <div><button class="btn btn-soft" id="git-return" data-i18n="ai.backEditor"></button>
             <button class="btn btn-primary" id="git-switch" data-i18n="ui.switch"></button></div>
           </section>
-          <div class="card branch-bar">
+          <div class="git-review-grid">
+            <div class="card git-files-card">
+              <div class="card-head">
+                <strong data-i18n="publish.changes">变更文件</strong>
+                <button id="stage-all-btn" class="btn btn-soft" data-i18n="wb.select">全部暂存</button>
+              </div>
+              <div id="git-files-list" class="git-files-list"></div>
+              <div class="commit-box">
+                <div class="commit-row">
+                  <select id="commit-type"><option value="content" data-i18n="wb.content"></option><option value="feat" data-i18n="wb.feat"></option><option value="fix" data-i18n="wb.fix"></option><option value="style" data-i18n="wb.style"></option><option value="docs" data-i18n="wb.docs"></option><option value="chore" data-i18n="wb.chore"></option></select>
+                  <button id="ai-commit-btn" class="btn btn-soft" data-i18n="publish.aiSummary">AI 总结</button>
+                </div>
+                <textarea id="commit-msg-input" rows="2" data-i18n-placeholder="publish.commitMsgPh"></textarea>
+                <div class="commit-row">
+                  <details id="tag-box"><summary data-i18n="wb.tag"></summary><input id="commit-tag-input" type="text" placeholder="v1.0.0"></details>
+                  <button id="do-commit-btn" class="btn btn-soft" data-i18n="wb.local">提交</button>
+                  <button type="button" id="save-publish" class="btn btn-primary" data-i18n="wb.publish"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card git-diff-card">
+              <div class="card-head">
+                <strong data-i18n="wb.preview"></strong><div class="mode-switch"><button type="button" id="summary-tab" class="btn mode-btn is-active" data-i18n="wb.summary"></button><button type="button" id="source-tab" class="btn mode-btn" data-i18n="wb.source"></button></div></div><div id="diff-title" class="muted"></div><div id="diff-summary"></div>
+              <div id="git-diff-view" class="git-diff-view is-empty hidden">
+                <div class="muted" style="padding:20px;text-align:center;" data-i18n="ui.diff">点击左侧文件查看逐行差异</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="history-card">
+            <div class="card-head">
+              <div class="git-history-head-left">
+                <strong data-i18n="wb.timeline">提交历史</strong>
+                <div class="mode-switch git-history-switch" id="git-history-scope" role="group" aria-label="提交历史视角">
+                  <button class="mode-btn" data-history-scope="all" data-i18n="wb.all"></button><button type="button" class="mode-btn is-active" data-history-scope="local" id="git-local-history-btn" data-i18n="publish.localHistory">本地</button>
+                  <button type="button" class="mode-btn" data-history-scope="remote" id="git-remote-history-btn" data-i18n="publish.remoteHistory">远程</button>
+                </div>
+              </div>
+              <input id="history-search" type="search" data-i18n-placeholder="wb.search"><button type="button" id="timeline-full" class="btn btn-soft" data-i18n="wb.full"></button></div><div class="history-filters"><div id="lanes"></div><select id="milestones"></select><button type="button" id="merge-draft" class="btn btn-soft" data-i18n="wb.merge"></button><span id="git-history-count" class="muted"></span>
+            </div>
+            <div id="history-viewport"><div id="git-history-list" class="git-timeline"></div></div>
+          </div>
+
+          <div id="drawer-shade" class="hidden"></div>
+          <aside id="deploy-drawer" class="glass-surface hidden">
+            <div class="card-head"><strong data-i18n="wb.deploy"></strong><button id="drawer-close" class="icon-btn" data-i18n-tip="notify.close">×</button></div>
+          <div class="card branch-bar"><button type="button" id="do-push-btn" class="btn btn-soft" data-i18n="wb.push"></button>
             <div class="branch-bar-group">
               <span class="branch-bar-label" data-i18n="publish.branch">当前分支</span>
-              <select id="git-branch-select" class="branch-select"></select>
+
               <button id="new-branch-btn" class="btn btn-soft" data-i18n="publish.newBranch">新建分支</button>
               <button id="delete-branch-btn" class="btn btn-soft" data-i18n="publish.delBranch">删除分支</button>
             </div>
@@ -497,51 +543,11 @@
             </div>
           </div>
 
-          <div class="git-review-grid">
-            <div class="card git-files-card">
-              <div class="card-head">
-                <strong data-i18n="publish.changes">变更文件</strong>
-                <button id="stage-all-btn" class="btn btn-soft" data-i18n="publish.stageAll">全部暂存</button>
-              </div>
-              <div id="git-files-list" class="git-files-list"></div>
-              <div class="commit-box">
-                <div class="commit-row">
-                  <input id="commit-msg-input" type="text" data-i18n-placeholder="publish.commitMsgPh" placeholder="输入提交说明..." />
-                  <button id="ai-commit-btn" class="btn btn-soft" data-i18n="publish.aiSummary">AI 总结</button>
-                </div>
-                <div class="commit-row">
-                  <input id="commit-tag-input" type="text" data-i18n-placeholder="publish.commitTagPh" placeholder="可选版本标签" />
-                  <button id="do-commit-btn" class="btn btn-soft" data-i18n="publish.commit">提交</button>
-                  <button id="do-push-btn" class="btn btn-primary" data-i18n="publish.push">推送</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="card git-diff-card">
-              <div class="card-head">
-                <strong id="diff-title" data-i18n="publish.diffTitle">文件差异审阅</strong>
-              </div>
-              <div id="git-diff-view" class="git-diff-view is-empty">
-                <div class="muted" style="padding:20px;text-align:center;" data-i18n="ui.diff">点击左侧文件查看逐行差异</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="card" style="margin-bottom:14px;">
-            <div class="card-head">
-              <div class="git-history-head-left">
-                <strong data-i18n="publish.timeline">提交历史</strong>
-                <div class="mode-switch git-history-switch" id="git-history-scope" role="group" aria-label="提交历史视角">
-                  <button type="button" class="mode-btn is-active" data-history-scope="local" id="git-local-history-btn" data-i18n="publish.localHistory">本地</button>
-                  <button type="button" class="mode-btn" data-history-scope="remote" id="git-remote-history-btn" data-i18n="publish.remoteHistory">远程</button>
-                </div>
-              </div>
-              <span id="git-history-count" class="muted"></span>
-            </div>
-            <div id="git-history-list" class="git-timeline"></div>
-          </div>
-
-          <div class="deploy-grid">
+              <button id="refresh-git-btn" class="btn btn-soft">
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <span data-i18n="publish.refresh">刷新</span>
+              </button>
+<div class="deploy-grid">
             <div class="card">
               <div class="card-head"><strong data-i18n="publish.remotesCard">远程仓库列表</strong></div>
               <div id="remotes-list" class="remotes-list"></div>
@@ -557,11 +563,11 @@
               <div class="deploy-switches">
                 <label class="switch-row">
                   <span data-i18n="publish.enableVercel">启用 Vercel 配置</span>
-                  <input id="toggle-vercel-json" type="checkbox" />
+                  <input class="fl-switch" id="toggle-vercel-json" type="checkbox" />
                 </label>
                 <label class="switch-row">
                   <span data-i18n="publish.enableGhPages">启用 GitHub Pages 工作流</span>
-                  <input id="toggle-gh-workflow" type="checkbox" />
+                  <input class="fl-switch" id="toggle-gh-workflow" type="checkbox" />
                 </label>
               </div>
               <div class="deploy-links">
@@ -569,6 +575,7 @@
               </div>
             </div>
           </div>
+          </aside>
         </div>
       </section>
 
@@ -584,8 +591,8 @@
             </div>
           </div>
 
-          <!-- 分组 1：工作区管理 -->
-          <div class="settings-section-title" data-i18n="settings.secWorkspace">工作区管理</div>
+          <nav id="pref-nav"><button type="button" id="nav-work" class="btn btn-soft" data-i18n="wb.work"></button><button type="button" id="nav-write" class="btn btn-soft" data-i18n="wb.write"></button><button type="button" id="nav-look" class="btn btn-soft" data-i18n="wb.look"></button><button type="button" id="nav-ai" class="btn btn-soft" data-i18n="wb.ai"></button><button type="button" id="nav-general" class="btn btn-soft" data-i18n="wb.general"></button><button type="button" id="nav-about" class="btn btn-soft" data-i18n="wb.about"></button></nav>
+          <div id="sec-work" class="settings-section-title" data-i18n="settings.secWorkspace">工作区管理</div>
           <div class="settings-group">
             <div id="settings-ws-list" class="ws-list"></div>
             <div class="settings-row">
@@ -598,9 +605,21 @@
           </div>
 
           <!-- 分组 2：外观与主题（还原 FlClash ThemeView 设计） -->
-          <div class="settings-section-title" data-i18n="settings.secAppearance">外观与主题</div>
+          <div id="sec-write" class="settings-section-title" data-i18n="wb.write"></div>
+          <div class="settings-group">
+<div class="settings-row"><strong data-i18n="wb.author"></strong><input data-pref="author" type="text" class="setting-input" maxlength="100" placeholder="Author"></div>
+<div class="settings-row"><strong data-i18n="wb.category"></strong><input data-pref="category" type="text" class="setting-input" maxlength="100" placeholder="—"></div>
+<div class="settings-row"><strong data-i18n="wb.draft"></strong><input data-pref="draft" type="checkbox" class="fl-switch" ></div>
+<div class="settings-row"><strong data-i18n="wb.updated"></strong><input data-pref="updated" type="checkbox" class="fl-switch" ></div>
+<div class="settings-row"><strong data-i18n="wb.autosave"></strong><select data-pref="autosave"><option value="0" data-i18n="wb.off"></option><option value="3" data-i18n="wb.idle3"></option><option value="10" data-i18n="wb.idle10"></option><option value="30" data-i18n="wb.timer"></option></select></div>
+<div class="settings-row"><strong data-i18n="wb.webp"></strong><input data-pref="webp" type="checkbox" class="fl-switch" ></div>
+<div class="settings-row"><strong data-i18n="wb.quality"></strong><div class="quality"><input class="scale-slider" type="range" min="60" max="95" data-pref="quality"><output id="quality-value"></output></div></div>
+<div class="settings-row"><strong data-i18n="wb.naming"></strong><select data-pref="naming"><option value="original" data-i18n="wb.original"></option><option value="date" data-i18n="wb.date"></option><option value="article" data-i18n="wb.article"></option></select></div>
+          </div>
+          <div id="sec-look" class="settings-section-title" data-i18n="wb.look">外观与主题</div>
           <div class="settings-group">
             <!-- FlClash 同款实时主题缩略预览 -->
+            <div class="paired-previews">
             <div class="theme-preview-stage">
               <div class="mini-win" id="theme-live-preview">
                 <div class="mini-bg-layer" id="mini-bg-layer"></div>
@@ -628,6 +647,14 @@
               </div>
             </div>
 
+              <div class="material-sample" aria-hidden="true">
+                <div class="sample-paper"></div>
+                <div class="glass-surface sample-menu">
+                  <span><i data-icon="toggle-sticky"></i><span data-i18n="ui.pin"></span></span>
+                  <span><i data-icon="touch"></i><span data-i18n="ui.touch"></span></span>
+                </div>
+              </div>
+            </div>
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.language">界面语言</strong>
@@ -685,6 +712,7 @@
               </div>
             </div>
 
+<div class="settings-row"><strong data-i18n="wb.custom"></strong><div class="custom-colors"><div id="recent-colors"></div><input type="color" id="color-picker" aria-label="RGB"><input id="color-hex" maxlength="7" aria-label="HEX" spellcheck="false"><button type="button" id="color-reset" class="btn btn-soft" data-i18n="wb.reset"></button></div></div>
             <div class="settings-row material-row">
               <div class="settings-row-info">
                 <strong id="material-label" data-i18n="settings.material">界面材质</strong>
@@ -695,13 +723,7 @@
                   <button type="button" class="mode-btn" data-set-material="frosted" data-i18n="settings.frosted">磨砂玻璃</button>
                 </div>
               </div>
-              <div class="material-sample" aria-hidden="true">
-                <div class="sample-paper"></div>
-                <div class="glass-surface sample-menu">
-                  <span><i data-icon="toggle-sticky"></i><span data-i18n="ui.pin"></span></span>
-                  <span><i data-icon="touch"></i><span data-i18n="ui.touch"></span></span>
-                </div>
-              </div>
+
             </div>
 
             <div class="settings-row glass-options">
@@ -749,7 +771,7 @@
             <div class="settings-row scale-row-stack">
               <div class="scale-preview-row">
                 <div class="scale-aa-box" id="font-scale-preview">
-                  <div class="scale-aa-big">Aa</div>
+                  <div class="scale-aa-big">Aa · 星野</div>
                   <div class="scale-aa-sub" data-i18n="fmt.sample">应用内的文字将以这个大小显示</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
@@ -884,7 +906,7 @@
           </div>
 
           <!-- 分组 4：AI 与密钥配置 -->
-          <div class="settings-section-title" data-i18n="settings.secAi">AI 与密钥配置</div>
+          <div id="sec-ai" class="settings-section-title" data-i18n="wb.ai">AI 与密钥配置</div>
           <div class="settings-group">
             <div class="settings-row">
               <div class="settings-row-info">
@@ -932,6 +954,11 @@
               </div>
             </div>
 
+<div class="settings-row"><strong data-i18n="wb.model"></strong><div id="model-pills"></div></div>
+<div class="settings-row"><strong data-i18n="wb.connect"></strong><span id="connection-result" role="status"></span><button type="button" id="test-model" class="btn btn-soft" data-i18n="wb.test"></button></div>
+<div class="settings-row"><strong data-i18n="wb.build"></strong><input data-pref="build" type="checkbox" class="fl-switch" ></div>
+<div class="settings-row"><strong data-i18n="wb.detail"></strong><input data-pref="detail" type="checkbox" class="fl-switch" ></div>
+<div class="settings-row"><strong data-i18n="wb.identity"></strong><span id="identity-value"></span><button type="button" id="identity-reload" class="btn btn-soft" data-i18n="wb.recheck"></button></div>
             <div id="ollama-status-row" class="settings-row hidden">
               <div class="settings-row-info">
                 <strong data-i18n="settings.ollamaStatusTitle">本地 Ollama 状态</strong>
@@ -941,8 +968,10 @@
           </div>
 
           <!-- 分组 5：调试 -->
-          <div class="settings-section-title" data-i18n="settings.secDebug">调试</div>
+          <div id="sec-general" class="settings-section-title" data-i18n="wb.general">调试</div>
           <div class="settings-group">
+<div class="settings-row"><strong data-i18n="wb.reopen"></strong><input data-pref="reopen" type="checkbox" class="fl-switch" ></div>
+<div class="settings-row"><strong data-i18n="wb.prefs"></strong><div class="pref-buttons"><button type="button" id="show-keys" class="btn btn-soft" data-i18n="wb.keys"></button><button type="button" id="pref-export" class="btn btn-soft" data-i18n="wb.export"></button><button type="button" id="pref-import" class="btn btn-soft" data-i18n="wb.import"></button><input hidden id="pref-file" type="file" accept=".json"></div></div>
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.debugLog">后台调试日志</strong>
@@ -963,20 +992,21 @@
           </div>
 
           <!-- 分组 6：关于 -->
-          <div class="settings-section-title" data-i18n="settings.secAbout">关于</div>
+          <div id="sec-about" class="settings-section-title" data-i18n="wb.about">关于</div>
           <div class="settings-group">
-            <div class="settings-row">
+            <div class="settings-row about-brand"><img src="/studio/assets/logo.svg" alt="" width="46">
               <div class="settings-row-info">
-                <strong>HoshinoStudio Desktop</strong>
+                <strong>HoshinoStudio Desktop</strong><span class="muted" id="about-context"></span>
                 <span class="muted" id="settings-about-ver">独立多工作区 Astro 博客桌面工作台</span>
               </div>
-              <a href="https://github.com/Stlinosuke/HoshinoStudio" target="_blank" rel="noopener noreferrer" class="btn btn-soft">GitHub ↗</a>
+<button type="button" id="copy-env" class="btn btn-soft" data-i18n="wb.copy"></button><a class="btn btn-soft" target="_blank" rel="noopener" href="https://github.com/Stlinosuke/HoshinoStudio/issues" data-i18n="wb.feedback"></a>              <a href="https://github.com/Stlinosuke/HoshinoStudio" target="_blank" rel="noopener noreferrer" class="btn btn-soft">GitHub ↗</a>
             </div>
           </div>
         </div>
       </section>
     </div>
 
+    <div id="ws-transition" class="hidden" role="status"><i></i><span data-i18n="wb.switching"></span></div>
     <!-- 封面缩略图选择弹窗 -->
     <div id="cover-modal" class="modal hidden">
       <div class="modal-box glass-surface">

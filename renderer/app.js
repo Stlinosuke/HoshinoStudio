@@ -1,9 +1,14 @@
+import { parseMessage, summarizeDiff, graphRows, graphRail } from './publishing.js';
+import { preferences } from './preferences.js';
 import { createPreview, mathOptions, moveSource } from './preview.js';
 
 (() => {
   const { t } = window.hoshinoI18n;
   const $ = (id) => document.getElementById(id);
 
+  let prefs = preferences();
+  let autoTimer;
+  let publishing = false;
   const state = {
     activeView: 'editor',
     posts: [],
@@ -125,8 +130,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
     const item = { type: safeType, title, body, detail, time: timeStr };
 
-    while (stack.children.length >= 4) {
-      stack.firstElementChild?.remove();
+    while (stack.children.length >= 5) {
+      stack.lastElementChild?.remove();
     }
 
     const toast = document.createElement('div');
@@ -135,11 +140,11 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     toast.innerHTML = `
       <span class="notify-ico">${STATUS_ICON_SVG[safeType]}</span>
       <div class="notify-content">
-        <div class="notify-title">${escapeHtml(title)}</div>
+        <div class="notify-title">${escapeHtml(title)}<small>${t('wb.pause')}</small></div>
         ${body ? `<div class="notify-body">${escapeHtml(body)}</div>` : ''}
-        ${detail ? `<div class="notify-hint">${escapeHtml(t('notify.clickForDetail'))}</div>` : ''}
       </div>
-      <button type="button" class="notify-close" aria-label="${escapeHtml(t('notify.close'))}">✕</button>
+      ${detail ? `<button class="btn btn-soft notify-view">${t('wb.view')}</button>` : ''}
+      <button type="button" class="notify-close" aria-label="${escapeHtml(t('notify.close'))}"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3l1-1 5 5 5-5 1 1-5 5 5 5-1 1-5-5-5 5-1-1 5-5z"/></svg></button>
       <div class="notify-progress"><div class="notify-progress-fill"></div></div>`;
 
     let closed = false;
@@ -161,24 +166,26 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       timerId = setTimeout(dismiss, Math.max(50, remaining));
     };
 
-    toast.addEventListener('mouseenter', () => {
-      if (closed) return;
+    let paused = false;
+    function updatePause() {
+      const next = toast.matches(':hover,:focus-within');
+      if (closed || next === paused) return;
+      paused = next;
+      if (!paused) return startTimer();
       clearTimeout(timerId);
       remaining = Math.max(0, remaining - (Date.now() - startedAt));
-    });
-    toast.addEventListener('mouseleave', () => {
-      if (!closed) startTimer();
-    });
+    }
+    for (const event of ['mouseenter','mouseleave','focusin','focusout']) toast.addEventListener(event, updatePause);
     toast.querySelector('.notify-close')?.addEventListener('click', (e) => {
       e.stopPropagation();
       dismiss();
     });
-    toast.addEventListener('click', () => {
+    toast.querySelector('.notify-view')?.addEventListener('click', () => {
       dismiss();
       openNotificationDetail(item);
     });
 
-    stack.appendChild(toast);
+    stack.prepend(toast);
     startTimer();
   }
 
@@ -316,9 +323,22 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const words = (cleaned.replace(/[\u4e00-\u9fa5]/g, ' ').match(/[A-Za-z0-9_]+/g) || []).length;
     return cjk + words;
   }
+  function scheduleSave() {
+    if (!prefs.autosave || !state.dirty) { clearTimeout(autoTimer); autoTimer = null; return; }
+    if (prefs.autosave === 30 && autoTimer) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => {
+      autoTimer = null;
+      if (!state.dirty || !state.current) return;
+      if (state.saving || state.switching || publishing || document.querySelector('dialog[open]')) return scheduleSave();
+      saveCurrent();
+    }, prefs.autosave * 1000);
+  }
+
   function markDirty(flag = true) {
     state.revision++;
     state.dirty = flag;
+    scheduleSave();
     $('save-status').textContent = t(flag ? 'ui.unsaved' : 'ui.saved');
     $('dirty-dot').classList.toggle('hidden', !flag);
   }
@@ -370,6 +390,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (view === 'media') loadImages();
     if (view === 'friends') loadFriends();
     if (view === 'publish') loadPublishCenter();
+    else closeDeploy();
     if (view === 'settings') renderSettingsView();
   }
 
@@ -1283,7 +1304,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
   let activeFloatingMenu = null;
   let menuAnchor = null;
+  let workspaceMenuRequest = 0;
   function closeFloatingMenu(focus = false) {
+    workspaceMenuRequest++;
     activeFloatingMenu?.remove();
     activeFloatingMenu = null;
     if (focus) menuAnchor?.focus({ preventScroll: true });
@@ -1558,6 +1581,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     setSelectValue('meta-cover', fm.cover || '');
     $('meta-description').value = fm.description || '';
     $('meta-math').checked = Boolean(fm.math);
+    $('meta-touch-updated').checked = prefs.updated;
     $('meta-sticky').checked = Number(fm.sticky) > 0;
     $('meta-file-info').textContent = post.filename + (fm.abbrlink ? ` · /posts/${fm.abbrlink}/` : '');
     setEditorValue(post.content || '');
@@ -1614,6 +1638,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       markDirty(revision !== state.revision);
     } catch (err) {
       markDirty();
+      clearTimeout(autoTimer);
+      autoTimer = null;
       $('save-status').textContent = t('ui.retry');
       setStatus(err.message);
       return;
@@ -1633,7 +1659,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const revision = state.revision;
     const { post } = await api('/api/posts', {
       method: 'POST',
-      body: JSON.stringify({ title: title.trim(), section: 'blog', draft: true }),
+      body: JSON.stringify({ title: title.trim(), section: 'blog', draft: prefs.draft, author: prefs.author, category: prefs.category }),
     });
     if (workspace !== state.workspaceDir) return;
     await loadPosts(false);
@@ -1697,17 +1723,20 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   async function uploadImageFile(file, insertIntoEditor = true) {
-    setStatus(`正在压缩 ${file.name} 为 WebP...`);
+    const workspace = state.workspaceDir;
+    setStatus(file.name + ' …');
     const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
       reader.onerror = reject;
       reader.readAsDataURL(file);
     });
+    if (workspace !== state.workspaceDir || state.switching) return;
     const res = await api('/api/images/upload', {
       method: 'POST',
-      body: JSON.stringify({ dataUrl, filename: file.name || 'paste.png', preset: 'cover' }),
+      body: JSON.stringify({ dataUrl, filename: file.name || 'paste.png', preset: 'cover', webp: prefs.webp, quality: prefs.quality, naming: prefs.naming, article: state.current?.filename }),
     });
+    if (workspace !== state.workspaceDir) return;
     if (insertIntoEditor) insertAtCursor(`\n${res.markdown}\n`);
     await loadImages();
     await refreshGitBadge();
@@ -1761,12 +1790,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   // ---------- 发布与可视化 Git 审阅中心 ----------
-  async function refreshGitBadge() {
+  async function refreshGitBadge(full = false) {
     try {
       const workspace = state.workspaceDir;
-      const data = await api('/api/git/status');
+      const data = await api(full ? '/api/git/status' : '/api/git/status?brief=1');
       if (workspace !== state.workspaceDir) return null;
-      const count = (data.files || []).length;
+      const count = data.count ?? data.files?.length ?? 0;
       const badge = $('git-badge');
       badge.textContent = String(count);
       badge.classList.toggle('hidden', count === 0);
@@ -1794,14 +1823,21 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const workspace = state.workspaceDir;
     $('git-diff-view').classList.remove('is-empty');
     state.selectedDiffFile = filePath;
-    $('diff-title').textContent = `${t('publish.diffTitle')}：${filePath}`;
+    $('diff-title').textContent = filePath;
+    $('diff-summary').textContent = t('publish.diffLoading');
     $('git-diff-view').innerHTML = `<div class="muted" style="padding:16px;">${escapeHtml(t('publish.diffLoading'))}</div>`;
     try {
-      const { diff } = await api(`/api/git/diff?path=${encodeURIComponent(filePath)}&staged=${staged ? '1' : '0'}`);
+      const { diff } = await api(`/api/git/diff?combined=1&path=${encodeURIComponent(filePath)}&staged=${staged ? '1' : '0'}`);
       if (workspace !== state.workspaceDir || state.selectedDiffFile !== filePath) return;
+      const { fields, added, removed, changes } = summarizeDiff(diff || '', /\.mdx?$/i.test(filePath));
+      $('diff-summary').innerHTML = `${fields.length ? `<strong>${t('wb.fields')}</strong><p>${fields.map(escapeHtml).join('<br>')}</p>` : ''}
+        <strong>${t('wb.body')} <span class="diff-count">+${added} / −${removed}</span></strong>
+        ${changes.map(line => `<p class="excerpt">${escapeHtml(line)}</p>`).join('')}
+        ${!added && !removed && !fields.length ? escapeHtml(diff.slice(0, 160)) : ''}`;
       $('git-diff-view').innerHTML = renderDiffHtml(diff);
     } catch (err) {
       if (workspace !== state.workspaceDir || state.selectedDiffFile !== filePath) return;
+      $('diff-summary').textContent = err.message;
       $('git-diff-view').innerHTML = `<div style="padding:16px;color:#fca5a5;">${escapeHtml(err.message)}</div>`;
     }
   }
@@ -1824,8 +1860,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   function formatPushSuccess(branch, remote) {
-    const hasAutoDeploy = Boolean(state.deployConfig?.hasVercelJson || state.deployConfig?.hasGithubWorkflow);
-    return t(hasAutoDeploy ? 'notify.pushOkAutoBody' : 'notify.pushOkBody', { branch: branch || 'HEAD', remote });
+    return `${remote}/${branch} · ${t('wb.pushDone')}`;
   }
 
   function getActiveRemoteRef() {
@@ -1859,52 +1894,104 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
   }
 
-  async function loadRemoteHistory(ref) {
+  let historyRequest = 0, centerRequest = 0;
+  let records = [], lane = '', drafts = [];
+  const historyCache = new Map();
+  async function showHistory(ref = getActiveRemoteRef()) {
+    const request = ++historyRequest;
+    const scope = state.historyScope;
+    const key = scope === 'remote' ? 'remote:' + ref : scope;
     const workspace = state.workspaceDir;
-    if (!ref) {
-      renderGitTimeline([], { isRemote: true, refLabel: '' });
-      return;
-    }
-    const host = $('git-history-list');
-    if (host) host.innerHTML = `<div class="muted" style="padding:16px;text-align:center;">${escapeHtml(t('publish.loadingHistory', { ref }))}</div>`;
+    const viewport = $('history-viewport');
+    viewport.setAttribute('aria-busy', 'true');
     try {
-      const res = await api(`/api/git/history?ref=${encodeURIComponent(ref)}&limit=25`);
-      if (workspace !== state.workspaceDir || state.historyScope !== 'remote') return;
-      renderGitTimeline(res.history || [], { isRemote: true, refLabel: ref });
+      let data = scope === 'local' ? state.localHistoryCache : historyCache.get(key);
+      if (!data) {
+        const query = scope === 'all' ? 'all=1' : 'ref=' + encodeURIComponent(ref);
+        const result = await api('/api/git/history?limit=100&' + query);
+        if (workspace !== state.workspaceDir || request !== historyRequest) return;
+        data = result.history || [];
+        historyCache.set(key, data);
+      }
+      records = data;
+      lane = '';
+      const branches = scope === 'all' ? state.branchesData.local.filter(b =>
+        data.some(c => c.refs.split(', ').some(r => r.replace('HEAD -> ', '') === b.name))) : [];
+      $('lanes').replaceChildren(...branches.map(b => {
+        const button = document.createElement('button');
+        button.className = 'btn btn-soft';
+        button.textContent = b.name;
+        button.onclick = () => {
+          lane = lane === b.name ? '' : b.name;
+          for (const el of $('lanes').children) el.classList.toggle('chosen', el.textContent === lane);
+          filterHistory();
+        };
+        return button;
+      }));
+      filterHistory();
     } catch (err) {
-      if (workspace !== state.workspaceDir) return;
-      if (host) host.innerHTML = `<div style="padding:16px;color:#ef4444;text-align:center;">${escapeHtml(err.message)}</div>`;
+      if (request === historyRequest) { records = []; filterHistory(); reportFailure(err); }
+    } finally {
+      if (request === historyRequest) viewport.removeAttribute('aria-busy');
     }
+  }
+
+  function filterHistory() {
+    const query = $('history-search').value.trim().toLowerCase();
+    const ancestry = new Set();
+    const visible = records.filter(c => {
+      if (lane) {
+        if (!ancestry.has(c.fullHash) && !c.refs.split(', ').some(r => r.replace('HEAD -> ', '') === lane)) return false;
+        c.parents.forEach(hash => ancestry.add(hash));
+      }
+      return !query || [c.fullHash, c.author, c.subject, c.body, c.refs].join(' ').toLowerCase().includes(query);
+    });
+    const tags = visible.flatMap(c => c.refs.split(', ').filter(r => r.startsWith('tag: ')).map(r => new Option(r.slice(5), c.fullHash)));
+    $('milestones').replaceChildren(new Option(t('wb.milestones'), ''), ...tags);
+    syncCustomSelectLabel($('milestones'));
+    renderGitTimeline(visible, { isRemote: state.historyScope === 'remote' });
+    $('history-viewport').scrollTop = 0;
+  }
+
+  function fileKind(path) {
+    if (/\.(jpg|jpeg|png|webp|gif|svg|avif)$/i.test(path)) return 'image';
+    if (/\.(mdx?|txt)$/i.test(path)) return path.startsWith('src/content/posts/') ? 'post' : 'doc';
+    return 'config';
   }
 
   function renderCommitDetailHtml(detail, commitHash, isRemote = false) {
     if (!detail) return `<div class="muted">${escapeHtml(t('publish.loadingDetail'))}</div>`;
-    const filesHtml = (detail.files || []).length
-      ? `<div class="git-detail-files">${detail.files
-          .map((f) => {
-            const code = (f.status || 'M')[0].toUpperCase();
-            return `<div class="git-detail-file"><span class="git-file-tag st-${escapeHtml(code)}">${escapeHtml(code)}</span><span>${escapeHtml(f.path)}</span></div>`;
-          })
-          .join('')}</div>`
+    const groups = new Map();
+    for (const file of detail.files || []) {
+      const kind = fileKind(file.path);
+      if (!groups.has(kind)) groups.set(kind, []);
+      groups.get(kind).push(file);
+    }
+    const filesHtml = groups.size
+      ? `<div class="git-detail-files">${[...groups].map(([kind, items]) =>
+          `<strong>${t('wb.' + kind)} · ${items.length}</strong>${items.map(f =>
+            `<div class="git-detail-file"><span class="git-file-tag">${escapeHtml(f.status[0])}</span><span>${escapeHtml(f.path)}</span></div>`
+          ).join('')}`
+        ).join('')}</div>`
       : `<div class="muted">${escapeHtml(t('publish.noFiles'))}</div>`;
-
+    const source = drafts.find(name => detail.refs.split(', ').includes(name));
+    const merge = source && !isRemote && !$('merge-draft').disabled
+      ? `<button class="btn btn-soft" data-node-action="merge" data-source="${escapeHtml(source)}">${t('wb.merge')}</button>` : '';
     const actionsHtml = isRemote
       ? `<button type="button" class="btn btn-soft" data-node-action="branch" data-hash="${escapeHtml(commitHash)}">${escapeHtml(t('publish.branchFromCommit'))}</button>`
-      : `<button type="button" class="btn btn-primary" data-node-action="push" data-hash="${escapeHtml(commitHash)}">${escapeHtml(t('publish.push'))}</button>
-         <button type="button" class="btn btn-soft" data-node-action="branch" data-hash="${escapeHtml(commitHash)}">${escapeHtml(t('publish.newBranch'))}</button>
+      : `<button type="button" class="btn btn-soft" data-node-action="branch" data-hash="${escapeHtml(commitHash)}">${escapeHtml(t('publish.newBranch'))}</button>
          <button type="button" class="btn btn-soft" data-node-action="revert" data-hash="${escapeHtml(commitHash)}">${escapeHtml(t('publish.revert'))}</button>
          <button type="button" class="btn btn-danger" data-node-action="reset" data-hash="${escapeHtml(commitHash)}">${escapeHtml(t('publish.reset'))}</button>`;
 
     return `
       <div class="git-detail-meta">
-        <span><strong>Hash:</strong> <code>${escapeHtml(detail.fullHash.slice(0, 12))}</code></span>
-        <span><strong>${escapeHtml(t('publish.author'))}:</strong> ${escapeHtml(detail.author)}</span>
+        <button class="btn btn-soft" data-node-action="copy" data-hash="${escapeHtml(commitHash)}">⧉ ${escapeHtml(detail.fullHash.slice(0, 12))}</button>
         <span><strong>${escapeHtml(t('publish.time'))}:</strong> ${escapeHtml(detail.date)}</span>
         ${detail.summaryStat ? `<span>${escapeHtml(detail.summaryStat)}</span>` : ''}
       </div>
       ${detail.body ? `<div class="git-detail-msg">${escapeHtml(detail.subject)}\n\n${escapeHtml(detail.body)}</div>` : ''}
       ${filesHtml}
-      <div class="git-node-actions">${actionsHtml}</div>`;
+      <div class="git-node-actions">${merge}${actionsHtml}</div>`;
   }
 
   async function ensureCommitDetailLoaded(hash, detailEl, isRemote = false) {
@@ -1917,17 +2004,14 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     }
     detailEl.classList.add('is-loading');
     detailEl.innerHTML = `<div class="muted">${escapeHtml(t('publish.loadingDetail'))}</div>`;
-    const started = Date.now();
+    const workspace = state.workspaceDir;
     try {
       const detail = await api(`/api/git/commit/${encodeURIComponent(hash)}`);
+      if (workspace !== state.workspaceDir || !detailEl.isConnected) return;
       commitDetailCache.set(hash, detail);
-      // 柔和延迟过渡，避免刚展开时瞬间突变跳动
-      const waitMs = Math.max(0, 150 - (Date.now() - started));
-      if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
       detailEl.classList.remove('is-loading');
       detailEl.innerHTML = renderCommitDetailHtml(detail, hash, isRemote);
       detailEl.classList.remove('is-ready');
-      void detailEl.offsetWidth;
       detailEl.classList.add('is-ready');
       bindNodeActionButtons(detailEl);
     } catch (err) {
@@ -1942,22 +2026,14 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         e.stopPropagation();
         const action = btn.dataset.nodeAction;
         const hash = btn.dataset.hash;
-        const selectedRemote = $('git-remote-select')?.value || 'origin';
-        const selectedBranch = state.currentBranch || '';
         try {
-          if (action === 'push') {
-            if (!(await askConfirm(t('dialog.confirmPush', { branch: selectedBranch || 'HEAD', remote: selectedRemote })))) return;
-            setStatus(`Pushing → ${selectedRemote}...`);
-            const res = await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote: selectedRemote, branch: selectedBranch, pushTags: true }) });
-            pushNotification({
-              type: 'success',
-              title: t('notify.pushOkTitle'),
-              body: formatPushSuccess(selectedBranch, selectedRemote),
-              detail: res.pushOut || '',
-            });
-            commitDetailCache.clear();
-            await loadPublishCenter();
-          } else if (action === 'branch') {
+          if (action === 'merge') return mergeBranch(btn.dataset.source, state.currentBranch);
+          if (action === 'copy') {
+            await navigator.clipboard.writeText(hash);
+            setStatus(t('notify.copied'));
+            return;
+          }
+          if (action === 'branch') {
             const name = await askText(`${t('publish.branchFromCommit')} (${hash.slice(0, 7)})`, `feat/${hash.slice(0, 7)}`);
             if (!name || !name.trim()) return;
             await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim(), startPoint: hash }) });
@@ -2011,17 +2087,20 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       state.expandedCommitHash = history[0].fullHash;
     }
 
+    const graph = graphRows(history);
+    for (const btn of $('lanes').children) {
+      const index = history.findIndex(c => c.refs.split(', ').some(r => r.replace('HEAD -> ', '') === btn.textContent));
+      btn.dataset.lane = graph.rows[index]?.lane ?? '';
+    }
     host.innerHTML = history
-      .map((c) => {
+      .map((c, index) => {
         const isExpanded = c.fullHash === state.expandedCommitHash;
         const unpushedBadge = !isRemote && c.unpushed
           ? `<span class="git-ref-badge is-unpushed">${escapeHtml(t('publish.unpushed'))}</span>`
           : '';
         return `
           <div class="git-node ${isExpanded ? 'is-expanded' : ''}" data-commit-node="${escapeHtml(c.fullHash)}">
-            <div class="git-node-rail">
-              <div class="git-node-dot"></div>
-            </div>
+            ${graphRail(graph.rows[index], graph.width)}
             <div class="git-node-card">
               <div class="git-node-head">
                 <span class="git-node-hash">(${escapeHtml(c.hash)})</span>
@@ -2054,29 +2133,192 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         }
       };
       node.querySelector('.git-node-head').addEventListener('click', toggleNode);
-      node.querySelector('.git-node-dot').addEventListener('click', toggleNode);
+      const dot = node.querySelector('.git-node-dot');
+      dot.title = node.querySelector('.git-node-subject').textContent;
+      dot.addEventListener('click', toggleNode);
       if (node.classList.contains('is-expanded')) {
         ensureCommitDetailLoaded(hash, detailEl, isRemote);
       }
     });
 
-    // 后台预加载前 3 条提交详情，点击展开零延迟
-    history.slice(1, 4).forEach((c) => {
-      if (!commitDetailCache.has(c.fullHash)) {
-        api(`/api/git/commit/${encodeURIComponent(c.fullHash)}`)
-          .then((d) => commitDetailCache.set(c.fullHash, d))
-          .catch(() => {});
+  }
+
+  const omitted = new Set();
+  let selectionContext = '';
+  function checkedPaths() {
+    return [...$('git-files-list').querySelectorAll('input:checked')].map(el => el.dataset.stageToggle);
+  }
+  function updateSelection() {
+    const count = checkedPaths().length;
+    const all = $('git-files-list').querySelectorAll('input:not(:disabled)').length;
+    $('stage-all-btn').textContent = t(count && count === all ? 'wb.selectNone' : 'wb.select');
+    $('stage-all-btn').disabled = !all;
+    $('do-commit-btn').disabled = !count;
+    $('save-publish').disabled = !count || !state.deployConfig?.remotes?.length;
+  }
+  function fullscreen(on) {
+    $('history-card').classList.toggle('expanded-view', on);
+    $('timeline-full').textContent = t(on ? 'wb.exit' : 'wb.full');
+    $('view-publish').classList.toggle('history-full', on);
+  }
+  function closeDeploy() {
+    $('drawer-shade').classList.add('hidden');
+    $('deploy-drawer').classList.add('hidden');
+    fullscreen(false);
+  }
+  async function saveRevision(push) {
+    if (publishing || state.switching) return;
+    const branch = state.currentBranch;
+    const remote = $('git-remote-select').value;
+    if (state.dirty || state.saving) return setStatus(t('wb.saveFirst'));
+    const paths = checkedPaths();
+    const { type, summary } = parseMessage($('commit-msg-input').value, $('commit-type').value);
+    const tag = $('commit-tag-input').value.trim();
+    if (!paths.length) return setStatus(t('wb.choose'));
+    if (!summary) return $('commit-msg-input').focus();
+    if (push && !(await askConfirm(t('dialog.confirmPush', { branch, remote })))) return;
+    publishing = true;
+    $('view-publish').inert = true;
+    try {
+      if (push && prefs.build) {
+        setStatus(t('publish.building'));
+        const check = await api('/api/git/build', { method: 'POST' });
+        if (!check.ok) return pushNotification({ type:'error', title:t('notify.buildFailTitle'), body:check.summary, detail:check.output });
       }
+      const res = await api('/api/git/commit', { method:'POST', body:JSON.stringify({
+        message: type + ': ' + summary, tag, paths, branch
+      }) });
+      $('commit-msg-input').value = $('commit-tag-input').value = '';
+      $('tag-box').open = false;
+      state.expandedCommitHash = null;
+      commitDetailCache.clear();
+      pushNotification({ type:'success', title:t('notify.commitOkTitle'),
+        body:t(tag ? 'notify.commitOkTagBody' : 'notify.commitOkBody', { branch, tag }), detail:res.commitOut });
+      if (push) {
+        const result = await api('/api/git/push', { method:'POST', body:JSON.stringify({ remote, branch, pushTags:!!tag }) });
+        pushNotification({ type:'success', title:t('notify.pushOkTitle'), body:formatPushSuccess(branch, remote), detail:result.pushOut });
+      }
+    } catch (err) { reportFailure(err); }
+    finally {
+      publishing = false;
+      $('view-publish').inert = false;
+      await loadPublishCenter();
+    }
+  }
+  async function mergeBranch(source, target) {
+    if (publishing || state.switching) return;
+    if (state.dirty || state.saving) return setStatus(t('wb.cleanMerge'));
+    if (!(await askConfirm(`${source} → ${target}\n${t('wb.mergeAsk')}`))) return;
+    publishing = true;
+    $('view-publish').inert = true;
+    try {
+      await api('/api/git/merge', { method:'POST', body:JSON.stringify({ source, target }) });
+      await reloadAfterGitChange();
+      state.expandedCommitHash = null;
+      state.historyScope = 'local';
+      $('history-search').value = '';
+      await loadPublishCenter();
+      $('git-history-list').firstElementChild?.classList.add('just-merged');
+      pushNotification({ title:t('wb.saved'), body:source + ' → ' + target });
+    } catch (err) { reportFailure(err); }
+    finally { publishing = false; $('view-publish').inert = false; }
+  }
+
+  function initPublishing() {
+    let hovered;
+    const host = $('git-history-list');
+    $('history-card').addEventListener('pointerover', e => {
+      const id = e.target.closest('[data-lane]')?.dataset.lane;
+      if (hovered === id) return;
+      hovered = id;
+      host.querySelectorAll('.lit-track').forEach(el => el.classList.remove('lit-track'));
+      if (id) host.querySelectorAll(`[data-track="${id}"]`).forEach(el => el.classList.add('lit-track'));
     });
+    $('history-card').addEventListener('pointerleave', () => {
+      hovered = null;
+      host.querySelectorAll('.lit-track').forEach(el => el.classList.remove('lit-track'));
+    });
+    $('do-commit-btn').onclick = () => saveRevision(false);
+    $('save-publish').onclick = () => saveRevision(true);
+    $('git-files-list').onchange = e => {
+      const input = e.target;
+      if (input.checked) omitted.delete(input.dataset.stageToggle);
+      else omitted.add(input.dataset.stageToggle);
+      updateSelection();
+    };
+    $('stage-all-btn').onclick = () => {
+      const inputs = [...$('git-files-list').querySelectorAll('input:not(:disabled)')];
+      const select = inputs.some(input => !input.checked);
+      omitted.clear();
+      inputs.forEach(input => {
+        input.checked = select;
+        if (!select) omitted.add(input.dataset.stageToggle);
+      });
+      updateSelection();
+    };
+    for (const source of [true, false]) {
+      $(source ? 'source-tab' : 'summary-tab').onclick = () => {
+        $('source-tab').classList.toggle('is-active', source);
+        $('summary-tab').classList.toggle('is-active', !source);
+        $('diff-summary').classList.toggle('hidden', source);
+        $('git-diff-view').classList.toggle('hidden', !source);
+      };
+    }
+    for (const id of ['sync-open', 'deploy-open']) $(id).onclick = () => {
+      const sync = id === 'sync-open';
+      $('deploy-drawer').querySelector('.card-head strong').textContent = t(sync ? 'wb.sync' : 'wb.deploy');
+      $('deploy-drawer').classList.toggle('sync-only', sync);
+      $('drawer-shade').classList.remove('hidden');
+      $('deploy-drawer').classList.remove('hidden');
+      $('deploy-drawer').scrollTop = 0;
+      $('drawer-close').focus({ preventScroll:true });
+    };
+    $('drawer-close').onclick = $('drawer-shade').onclick = closeDeploy;
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !activeFloatingMenu) closeDeploy();
+    });
+    $('timeline-full').onclick = () => fullscreen(!$('history-card').classList.contains('expanded-view'));
+    let timer;
+    $('history-search').oninput = () => {
+      clearTimeout(timer);
+      timer = setTimeout(filterHistory, 140);
+    };
+    $('milestones').onchange = e => {
+      const hash = e.target.value;
+      const node = [...$('git-history-list').children].find(n => n.dataset.commitNode === hash);
+      if (!node) return;
+      if (!node.classList.contains('is-expanded')) node.querySelector('.git-node-head').click();
+      $('history-viewport').scrollTop += node.getBoundingClientRect().top - $('history-viewport').getBoundingClientRect().top;
+    };
+    $('merge-draft').onclick = e => {
+      closeFloatingMenu();
+      const target = state.currentBranch;
+      const menu = document.createElement('div');
+      menu.className = 'floating-menu';
+      for (const source of drafts) {
+        const button = document.createElement('button');
+        button.textContent = source;
+        button.className = 'floating-menu-item';
+        button.onclick = async () => {
+          closeFloatingMenu();
+          await mergeBranch(source, target);
+        };
+        menu.append(button);
+      }
+      showMenu(menu, e.currentTarget, true);
+    };
   }
 
   async function loadPublishCenter() {
+    const request = ++centerRequest;
     const workspace = state.workspaceDir;
-    const [gitData, deployData] = await Promise.all([refreshGitBadge(), api('/api/deploy/config').catch(() => null)]);
-    if (workspace !== state.workspaceDir) return;
+    const [gitData, deployData] = await Promise.all([refreshGitBadge(true), api('/api/deploy/config').catch(() => null)]);
+    if (workspace !== state.workspaceDir || request !== centerRequest) return;
+    historyCache.clear();
     state.deployConfig = deployData;
     const available = !!gitData?.available;
     $('view-publish').classList.toggle('no-git', !available);
+    if (!available) closeDeploy();
     $('git-empty').classList.toggle('hidden', available);
     $('git-empty-title').textContent = t(gitData?.uninitialized ? 'ui.git' : 'ui.gitError');
     $('git-branch-info').textContent = '';
@@ -2120,14 +2362,14 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       state.upstream = gitData.upstream || '';
       state.branchesData = gitData.branches || { current: state.currentBranch, local: [], remote: [] };
       state.localHistoryCache = gitData.history || [];
-      const progress = [gitData.branch, `${t('ui.pending')} ${gitData.files.length}`];
-      if (gitData.ahead != null) progress.push(`${t('ui.ahead')} ${gitData.ahead}`);
+      const progress = [t('wb.pending', { n:gitData.files.length })];
+      if (gitData.ahead) progress.push(t('wb.ahead', { n:gitData.ahead }));
       if (gitData.latest?.tag && gitData.latest.tag !== '无标签') progress.push(gitData.latest.tag);
-      if (gitData.latest?.commit && gitData.latest.commit !== '无提交记录') progress.push(gitData.latest.commit);
       $('git-branch-info').textContent = progress.join(' · ');
-      if (!$('commit-msg-input').value.trim() && gitData.suggestedMessage) {
-        $('commit-msg-input').value = gitData.suggestedMessage;
-      }
+      drafts = gitData.drafts || [];
+      $('merge-draft').classList.toggle('hidden', !drafts.length);
+      $('merge-draft').disabled = !!gitData.files.length;
+      $('merge-draft').title = gitData.files.length ? t('wb.cleanMerge') : '';
 
       // 分支选择器：只列本地分支 + 尚未在本地检出的远程分支（避免 origin/main 与本地 main 重复）
       const bSel = $('git-branch-select');
@@ -2147,21 +2389,29 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       }
 
       const files = gitData.files || [];
-      if (!files.some(f => f.path === state.selectedDiffFile)) {
+      const context = JSON.stringify([workspace, state.currentBranch]);
+      if (selectionContext !== context) omitted.clear();
+      for (const f of files) if (/(^|\/)\.env(\.|$)/i.test(f.path)) omitted.add(f.path);
+      selectionContext = context;
+      const selected = files.find(f => f.path === state.selectedDiffFile) || files.find(f => !/(^|\/)\.env(\.|$)/i.test(f.path));
+      if (selected) viewFileDiff(selected.path, selected.staged);
+      else {
         state.selectedDiffFile = '';
-        $('diff-title').textContent = t('publish.diffTitle');
-        $('git-diff-view').classList.add('is-empty');
-        $('git-diff-view').textContent = t('ui.diff');
+        $('diff-title').textContent = '';
+        $('git-diff-view').textContent = $('diff-summary').textContent = t('ui.clean');
       }
+      const titles = new Map(state.posts.map(p => [p.filename, p.title]));
       $('git-files-list').innerHTML = files.length
         ? files
             .map((f) => {
-              const badge = f.untracked ? t('publish.statusAdded') : f.staged ? t('publish.statusStaged') : t('publish.statusModified');
+              const filename = f.path.split('/').pop();
+              const title = titles.get(filename) || filename;
+              const kind = fileKind(f.path);
               return `
                 <div class="git-file-item ${state.selectedDiffFile === f.path ? 'is-active' : ''}" data-diff-path="${escapeHtml(f.path)}" data-diff-staged="${f.staged ? '1' : '0'}">
-                  <input type="checkbox" data-stage-toggle="${escapeHtml(f.path)}" ${f.staged ? 'checked' : ''} />
-                  <span class="pill ${f.staged ? 'pill-pub' : 'pill-draft'}">${escapeHtml(badge)}</span>
-                  <span class="git-file-path" title="${escapeHtml(f.path)}">${escapeHtml(f.path)}</span>
+                  <input type="checkbox" data-stage-toggle="${escapeHtml(f.path)}" aria-label="${escapeHtml(title)}" ${/(^|\/)\.env(\.|$)/i.test(f.path) ? 'disabled' : omitted.has(f.path) ? '' : 'checked'} />
+                  <span class="git-file-path" title="${escapeHtml(f.path)}">${escapeHtml(title)}<small>${escapeHtml(f.path)}</small></span>
+                  <small>${f.deleted ? t('wb.deleted') : t('wb.' + kind)}</small>
                   <button class="btn btn-danger" style="padding:2px 6px;font-size:11px;" data-discard="${escapeHtml(f.path)}" title="${escapeHtml(t('publish.discardTip'))}">${escapeHtml(t('publish.discard'))}</button>
                 </div>`;
             })
@@ -2170,22 +2420,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
       $('git-files-list').querySelectorAll('.git-file-item').forEach((row) => {
         row.addEventListener('click', (e) => {
-          if (e.target.closest('input') || e.target.closest('button')) return;
+          if (e.target.closest('input') || e.target.closest('button') || row.querySelector('input:disabled')) return;
           viewFileDiff(row.dataset.diffPath, row.dataset.diffStaged === '1');
           $('git-files-list').querySelectorAll('.git-file-item').forEach((r) => r.classList.toggle('is-active', r === row));
         });
       });
 
-      $('git-files-list').querySelectorAll('[data-stage-toggle]').forEach((chk) => {
-        chk.addEventListener('change', async () => {
-          await api(chk.checked ? '/api/git/stage' : '/api/git/unstage', {
-            method: 'POST',
-            body: JSON.stringify({ path: chk.dataset.stageToggle }),
-          });
-          await loadPublishCenter();
-        });
-      });
-
+      updateSelection();
       $('git-files-list').querySelectorAll('[data-discard]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           if (!(await askConfirm(t('dialog.confirmDiscardFile', { path: btn.dataset.discard }), { okText: t('dialog.confirmDiscardBtn'), danger: true }))) return;
@@ -2199,11 +2440,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       state.historyRemoteRef = remoteRef;
       if (state.historyScope === 'remote' && !remoteRef) state.historyScope = 'local';
       updateHistoryScopeButtons(remoteRef);
-      if (state.historyScope === 'remote' && remoteRef) {
-        await loadRemoteHistory(remoteRef);
-      } else {
-        renderGitTimeline(state.localHistoryCache, { isRemote: false });
-      }
+      await showHistory(remoteRef);
     }
     syncAllCustomSelects();
   }
@@ -2236,7 +2473,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   function syncAiModelDropdown() {
     const sel = $('ai-chat-model');
     if (!sel) return;
-    const prev = sel.value || localStorage.getItem('hoshino-studio-ai-active-model') || '';
+    const prev = prefs.model || sel.value || localStorage.getItem('hoshino-studio-ai-active-model') || '';
     const models = getConfiguredModels();
     sel.innerHTML = models
       .map((m) => {
@@ -2246,6 +2483,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       .join('');
     if (prev && models.includes(prev)) sel.value = prev;
     syncCustomSelectLabel(sel);
+    $('model-pills').replaceChildren(...models.map(model => {
+      const btn = document.createElement('button');
+      btn.textContent = model;
+      btn.className = 'btn btn-soft' + (model === sel.value ? ' chosen' : '');
+      btn.onclick = () => { sel.value = model; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+      return btn;
+    }));
   }
 
   let modelRequest = 0;
@@ -2270,6 +2514,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           statusEl.textContent = `已自动读取 ${ids.length} 个可用模型${reasonCount ? `（含 ${reasonCount} 个思考模型）` : ''}`;
         }
         if (manual) setStatus(`已自动读取 ${ids.length} 个模型`);
+        return true;
       } else if (res.needsKey) {
         if (statusEl) statusEl.textContent = '配置 .env.local 密钥后可自动读取 DeepSeek 模型列表';
       } else {
@@ -2634,8 +2879,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
-  function applyFlClashColorScheme() {
-    const seedHex = localStorage.getItem('hoshino-studio-accent') || '#3b82f6';
+  function applyFlClashColorScheme(previewColor) {
+    const seedHex = previewColor || localStorage.getItem('hoshino-studio-accent') || '#3b82f6';
     const colorStyle = localStorage.getItem('hoshino-studio-color-style') || 'soft';
     const isDark = document.documentElement.classList.contains('dark');
     const pureBlack = isDark && localStorage.getItem('hoshino-studio-pure-black') === '1';
@@ -2730,6 +2975,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   function applyAccentColor(hex) {
     if (!hex) return;
     localStorage.setItem('hoshino-studio-accent', hex);
+    $('color-picker').value = $('color-hex').value = hex;
+    persistPreferences();
     applyFlClashColorScheme();
   }
 
@@ -2979,6 +3226,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         }
       });
 
+      if (selectEl.id === 'git-branch-select') {
+        const add = document.createElement('button');
+        add.className = 'floating-menu-item';
+        add.textContent = '+ ' + t('wb.addBranch');
+        add.onclick = () => { closeFloatingMenu(); $('new-branch-btn').click(); };
+        menu.append(add);
+      }
       showMenu(menu, trigger, false, 280);
     });
 
@@ -3035,16 +3289,33 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   // ---------- 顶栏全局工作区下拉管理菜单（图标操作 + 状态小圆点） ----------
+  async function renameWorkspace(id) {
+    closeFloatingMenu();
+    const target = state.workspaces.find(w => w.id === id);
+    const name = (await askText(t('wb.defaultName'), target?.name || ''))?.trim();
+    if (!name || target?.name === name) return;
+    try {
+      const data = await api('/api/workspaces/rename', { method: 'POST', body: JSON.stringify({ id, name }) });
+      closeFloatingMenu();
+      state.workspaces = data.workspaces;
+      const current = data.workspaces.find(w => w.id === data.activeWorkspaceId);
+      $('workspace-name').textContent = current?.name || t('top.workspace');
+      renderStartPage();
+      await renderSettingsWorkspaces(data);
+    } catch (err) { reportFailure(err); }
+  }
+
   async function openWorkspaceDropdown(anchorEl) {
     const alreadyOpen = activeFloatingMenu?.classList.contains('ws-dropdown-menu');
     closeFloatingMenu();
     if (alreadyOpen) return;
-
+    const request = workspaceMenuRequest;
     try {
       const data = await api('/api/workspaces');
+      if (request !== workspaceMenuRequest) return;
       state.workspaces = data.workspaces || [];
       state.activeWorkspaceId = data.activeWorkspaceId || '';
-    } catch {}
+    } catch (err) { return reportFailure(err); }
 
     const menu = document.createElement('div');
     menu.className = 'floating-menu ws-dropdown-menu';
@@ -3105,15 +3376,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     menu.querySelectorAll('[data-ws-drop-rename]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
-        const id = btn.dataset.wsDropRename;
-        const target = state.workspaces.find((w) => w.id === id);
-        closeFloatingMenu();
-        const name = await askText('请输入新的工作区名称：', target?.name || '');
-        if (!name || !name.trim()) return;
-        await api('/api/workspaces/rename', { method: 'POST', body: JSON.stringify({ id, name: name.trim() }) });
-        const meta = await api('/api/meta');
-        if ($('workspace-name')) $('workspace-name').textContent = meta.workspaceName || '选择工作区';
-        if (state.activeView === 'settings') await renderSettingsWorkspaces();
+        await renameWorkspace(btn.dataset.wsDropRename);
       });
     });
 
@@ -3145,21 +3408,34 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   async function changeWorkspace(id) {
-    if (state.switching || (id && id === state.activeWorkspaceId) || !(await canLeave())) return;
+    if (publishing || state.switching || (id && id === state.activeWorkspaceId) || !(await canLeave())) return;
+    const settings = state.activeView === 'settings';
+    const target = [...document.querySelectorAll('[data-ws-activate]')].find(b => b.dataset.wsActivate === id) || $('settings-add-ws-btn');
+    const overlay = $('ws-transition');
+    const y = $('view-settings').scrollTop;
     state.switching = true;
-    document.body.inert = true;
     try {
-      if (id) {
-        await api('/api/workspaces/activate', { method: 'POST', body: JSON.stringify({ id }) });
-      } else {
-        const dir = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : await askText(t('ui.pick'));
+      let dir;
+      if (!id) {
+        dir = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : await askText(t('ui.pick'));
         if (!dir) return;
-        await api('/api/workspace', { method: 'POST', body: JSON.stringify({ dir }) });
       }
-      await loadWorkbenchData();
-      if (state.activeView === 'settings') await renderSettingsWorkspaces();
-    } catch (err) { setStatus(err.message); }
+      document.body.inert = true;
+      if (settings) target.classList.add('busy-switch');
+      else overlay.classList.remove('hidden');
+      const delay = new Promise(resolve => setTimeout(resolve, reduceEffects.matches ? 0 : 450));
+      await api(id ? '/api/workspaces/activate' : '/api/workspace', { method: 'POST', body: JSON.stringify(id ? { id } : { dir }) });
+      await Promise.all([loadWorkbenchData(), delay]);
+      if (settings) {
+        await Promise.all([renderSettingsWorkspaces(), refreshIdentity()]);
+        $('view-settings').scrollTop = y;
+      }
+      const panel = settings ? $('settings-ws-list') : $('view-' + state.activeView);
+      if (!reduceEffects.matches && !readGlassOptions().performance) panel.animate({opacity:[.35,1]},200);
+    } catch (err) { reportFailure(err); }
     finally {
+      target.classList.remove('busy-switch');
+      overlay.classList.add('hidden');
       state.switching = false;
       document.body.inert = false;
     }
@@ -3223,7 +3499,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const { performance, highlights } = readGlassOptions();
     const frosted = root.dataset.material === 'frosted';
     highlightsEnabled = highlights && !performance && !frosted && !reduceEffects.matches;
+    if (!highlightsEnabled) document.querySelectorAll('.pointer-lit').forEach(el => el.classList.remove('pointer-lit'));
     root.classList.toggle('glass-economy', performance);
+    $('glass-transparency').disabled = performance;
     $('glass-blur').disabled = performance;
     $('glass-highlights').disabled = performance || frosted || reduceEffects.matches;
     $('glass-tip').textContent = t(performance ? 'settings.performanceTip' : 'settings.glassTip');
@@ -3239,7 +3517,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const clear = () => {
       cancelAnimationFrame(frame);
       frame = 0;
-      for (const name of ['--light-x', '--light-y', '--rim-x', '--rim-y']) surface.style.removeProperty(name);
+      surface.classList.remove('pointer-lit');
     };
     surface.addEventListener('pointerleave', clear);
     surface.addEventListener('pointercancel', clear);
@@ -3259,9 +3537,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         const v = (y - rect.top) / rect.height;
         surface.style.setProperty('--light-x', (u * 100).toFixed(1) + '%');
         surface.style.setProperty('--light-y', (v * 100).toFixed(1) + '%');
-        if (!hasRim || document.documentElement.dataset.material !== 'crystal') return;
-        surface.style.setProperty('--rim-x', ((0.5 - u) * 4).toFixed(1) + 'px');
-        surface.style.setProperty('--rim-y', ((0.5 - v) * 4).toFixed(1) + 'px');
+        surface.classList.add('pointer-lit');
       });
     });
   }
@@ -3430,11 +3706,14 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
   }
 
-  async function renderSettingsWorkspaces() {
+  let wsRevision = 0;
+  async function renderSettingsWorkspaces(snapshot) {
+    const rev = ++wsRevision;
     const host = $('settings-ws-list');
     if (!host) return;
     try {
-      const data = await api('/api/workspaces');
+      const data = snapshot || await api('/api/workspaces');
+      if (rev !== wsRevision) return;
       state.workspaces = data.workspaces || [];
       state.activeWorkspaceId = data.activeWorkspaceId || '';
     } catch {}
@@ -3450,15 +3729,14 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
             <div class="ws-item-info">
               <div class="ws-item-name">
                 <span>${escapeHtml(w.name)}</span>
-                ${isActive ? '<span class="pill pill-pub">当前启用</span>' : ''}
+                ${isActive ? `<span class="pill ws-current">● ${t('wb.current')}</span>` : ''}
               </div>
               <div class="ws-item-dir" title="${escapeHtml(w.dir)}">${escapeHtml(w.dir)}</div>
             </div>
             <div class="ws-item-actions">
-              ${isActive ? '' : `<button type="button" class="btn btn-primary" data-ws-activate="${escapeHtml(w.id)}">启用</button>`}
-              <button type="button" class="btn btn-soft" data-ws-rename="${escapeHtml(w.id)}">重命名</button>
-              <button type="button" class="btn btn-soft" data-ws-open="${escapeHtml(w.dir)}">打开目录</button>
-              <button type="button" class="btn btn-danger" data-ws-remove="${escapeHtml(w.id)}">移除</button>
+              ${isActive ? '' : `<button class="btn btn-soft" data-ws-activate="${escapeHtml(w.id)}">${t('wb.switch')}</button>`}
+              <button class="icon-btn" data-ws-open="${escapeHtml(w.dir)}" data-tip="${t('wb.folder')}">${postActionIcon('folder')}</button>
+              <button class="icon-btn" data-ws-more="${escapeHtml(w.id)}" aria-label="${t('ui.more')}">•••</button>
             </div>
           </div>`;
       })
@@ -3469,36 +3747,204 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         await changeWorkspace(b.dataset.wsActivate);
       })
     );
-    host.querySelectorAll('[data-ws-rename]').forEach((b) =>
-      b.addEventListener('click', async () => {
-        const target = state.workspaces.find((w) => w.id === b.dataset.wsRename);
-        const name = await askText('请输入新的工作区名称：', target?.name || '');
-        if (!name || !name.trim()) return;
-        await api('/api/workspaces/rename', { method: 'POST', body: JSON.stringify({ id: b.dataset.wsRename, name: name.trim() }) });
-        await renderSettingsWorkspaces();
-        const meta = await api('/api/meta');
-        if ($('workspace-name')) $('workspace-name').textContent = meta.workspaceName || '选择工作区';
-      })
-    );
-    host.querySelectorAll('[data-ws-open]').forEach((b) =>
-      b.addEventListener('click', () => window.hoshinoDesktop?.openPath?.(b.dataset.wsOpen))
-    );
-    host.querySelectorAll('[data-ws-remove]').forEach((b) =>
-      b.addEventListener('click', async () => {
+    host.querySelectorAll('[data-ws-open]').forEach(b => b.onclick = () => window.hoshinoDesktop?.openPath?.(b.dataset.wsOpen));
+    host.querySelectorAll('[data-ws-more]').forEach(b => b.onclick = () => {
+      const id = b.dataset.wsMore;
+      const same = menuAnchor === b;
+      closeFloatingMenu();
+      if (same) return;
+      const menu = document.createElement('div');
+      menu.className = 'floating-menu';
+      menu.innerHTML = `<button class="floating-menu-item">${t('wb.rename')}</button><button class="floating-menu-item danger-action">${t('wb.remove')}</button>`;
+      menu.firstElementChild.onclick = () => renameWorkspace(id);
+      menu.lastElementChild.onclick = async () => {
+        closeFloatingMenu();
         if (!(await askConfirm(t('dialog.confirmRemoveWs'), { okText: t('common.delete'), danger: true }))) return;
-        if (b.dataset.wsRemove === state.activeWorkspaceId && !(await canLeave())) return;
-        await api(`/api/workspaces/${encodeURIComponent(b.dataset.wsRemove)}`, { method: 'DELETE' });
+        if (id === state.activeWorkspaceId && !(await canLeave())) return;
+        await api('/api/workspaces/' + encodeURIComponent(id), { method: 'DELETE' });
         await loadWorkbenchData();
         await renderSettingsWorkspaces();
-      })
-    );
+      };
+      showMenu(menu, b, true);
+    });
+    $('about-context').textContent = [$('workspace-name').textContent, state.workspaces.length + ' · ' + t('wb.work')].join('   /   ');
+  }
+
+  function reportFailure(error) {
+    pushNotification({ type: 'error', title: t('wb.failed'), body: error.message });
+  }
+
+  function persistPreferences() {
+    prefs = preferences({ ...prefs,
+      fonts: [...document.querySelectorAll('.font-pair select')].map(el => el.selectedIndex),
+      accent: localStorage.getItem('hoshino-studio-accent') || prefs.accent,
+      theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+      style: localStorage.getItem('hoshino-studio-color-style') || 'soft',
+      scale: Number($('setting-font-scale').value),
+      black: $('setting-pure-black').checked, lang: window.hoshinoI18n.getLang(),
+    });
+    window.hoshinoDesktop?.savePreferences?.(prefs).then(ok => {
+      if (!ok) reportFailure(new Error(t('wb.invalid')));
+    }).catch(reportFailure);
+  }
+
+  function syncPrefs() {
+    for (const el of document.querySelectorAll('[data-pref]')) {
+      const val = prefs[el.dataset.pref];
+      if (el.type === 'checkbox') el.checked = val;
+      else el.value = val;
+    }
+    document.querySelector('[data-pref=quality]').disabled = !prefs.webp;
+    $('quality-value').value = prefs.quality + '%';
+    $('meta-touch-updated').checked = prefs.updated;
+    $('color-hex').value = $('color-picker').value = prefs.accent;
+    $('recent-colors').replaceChildren(...prefs.recent.map(color => {
+      const b = document.createElement('button');
+      b.style.background = color;
+      b.title = color;
+      b.onclick = () => chooseColor(color);
+      return b;
+    }));
+    syncAllCustomSelects();
+  }
+
+  function chooseColor(hex) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex)) return syncPrefs();
+    prefs.recent = [...new Set([hex.toLowerCase(), ...prefs.recent])].slice(0,5);
+    applyAccentColor(hex);
+    syncPrefs();
+  }
+
+  async function refreshIdentity() {
+    const ws = state.workspaceDir;
+    const id = ws && await api('/api/git/identity').catch(() => null);
+    if (ws === state.workspaceDir) $('identity-value').textContent = id ? [id.name,id.email].filter(Boolean).join(' · ') || '—' : '—';
+  }
+
+  function restorePrefs(input) {
+    prefs = preferences(input);
+    const { accent, theme, style, black, scale, lang } = prefs;
+    for (const [key, value] of Object.entries({ accent, theme, 'color-style': style, 'pure-black': +black, 'font-scale': scale })) {
+      localStorage.setItem('hoshino-studio-' + key, value);
+    }
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    window.hoshinoI18n.setLang(lang);
+    document.querySelectorAll('.font-pair select').forEach((select,i) => {
+      const index = prefs.fonts[i];
+      if (Number.isInteger(index) && index < select.length) select.selectedIndex = index;
+    });
+    if (prefs.fonts.length) saveFontPreferences();
+  }
+
+  function initSettings() {
+    const panel = $('view-settings');
+    const nav = $('pref-nav');
+    const tabs = [...nav.children];
+    const sections = tabs.map(btn => $(btn.id.replace('nav-', 'sec-')));
+    let frame;
+    function follow() {
+      frame = 0;
+      const top = nav.getBoundingClientRect().bottom + 24;
+      const index = panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 2 ? tabs.length - 1 :
+        Math.max(0, sections.findLastIndex(el => el.getBoundingClientRect().top <= top));
+      tabs.forEach((btn,i) => btn.classList.toggle('chosen', i === index));
+    }
+    tabs.forEach((btn,i) => btn.onclick = () => {
+      const stickyBottom = panel.getBoundingClientRect().top + parseFloat(getComputedStyle(panel).paddingTop) + nav.offsetHeight;
+      panel.scrollBy({ top: i ? sections[i].getBoundingClientRect().top - stickyBottom - 12 : -panel.scrollTop,
+        behavior: reduceEffects.matches || readGlassOptions().performance ? 'instant' : 'smooth' });
+    });
+    panel.addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(follow); }, { passive:true });
+    new ResizeObserver(follow).observe(nav);
+    syncPrefs();
+    for (const el of panel.querySelectorAll('[data-pref]')) {
+      el.onchange = () => {
+        const key = el.dataset.pref;
+        prefs[key] = el.type === 'checkbox' ? el.checked : ['quality','autosave'].includes(key) ? +el.value : el.value;
+        persistPreferences();
+        syncPrefs();
+        if (key === 'autosave') { clearTimeout(autoTimer); autoTimer = null; scheduleSave(); }
+      };
+    }
+    const quality = panel.querySelector('[data-pref=quality]');
+    quality.oninput = () => $('quality-value').value = quality.value + '%';
+    $('color-picker').oninput = e => {
+      $('color-hex').value = e.target.value;
+      applyFlClashColorScheme(e.target.value);
+    };
+    $('color-picker').onchange = e => chooseColor(e.target.value);
+    $('color-hex').onchange = e => chooseColor(e.target.value.trim());
+    $('color-hex').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+    $('color-reset').onclick = () => chooseColor('#3b82f6');
+    $('identity-reload').onclick = refreshIdentity;
+    $('test-model').onclick = async e => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      $('connection-result').textContent = '…';
+      const start = performance.now();
+      const ok = await fetchAvailableModels(true);
+      $('connection-result').textContent = ok ? Math.round(performance.now() - start) + ' ms' : t('wb.testFail');
+      btn.disabled = false;
+    };
+    $('ai-chat-model').addEventListener('change', e => {
+      prefs.model = e.target.value;
+      persistPreferences();
+      syncAiModelDropdown();
+    });
+    $('show-keys').onclick = () => showNotice('Ctrl+S / Ctrl+Z / Ctrl+Enter\n' + t('wb.keyHelp'), '', 'info');
+    $('copy-env').onclick = async () => {
+      await navigator.clipboard.writeText('HoshinoStudio Desktop ' + state.appVersion + '\n' + navigator.userAgent);
+      pushNotification({ title: t('wb.copy'), body: '✓' });
+    };
+    $('pref-export').onclick = () => {
+      const settings = { version:1, prefs: preferences(prefs), material:document.documentElement.dataset.material, glass:readGlassOptions() };
+      const a = document.createElement('a');
+      a.download = 'HoshinoStudio.json';
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(settings,null,2)], {type:'application/json'}));
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href),1000);
+    };
+    $('pref-import').onclick = () => $('pref-file').click();
+    $('pref-file').onchange = async e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = '';
+      try {
+        if (file.size > 65536) throw Error();
+        const data = JSON.parse(await file.text());
+        if (data.version !== 1 || !data.prefs || typeof data.prefs !== 'object' || Array.isArray(data.prefs) || !['soft','crystal','frosted'].includes(data.material)) throw Error();
+        if (!await askConfirm(t('wb.confirmImport'))) return;
+        restorePrefs(data.prefs);
+        syncPrefs();
+        syncThemeIcons();
+        applyFontScale(prefs.scale);
+        setSelectValue('setting-lang', prefs.lang);
+        syncAiModelDropdown();
+        for (const k of glassRanges) if (Number.isInteger(data.glass?.[k])) $('glass-' + k).value = data.glass[k];
+        for (const k of glassToggles) if (typeof data.glass?.[k] === 'boolean') $('glass-' + k).checked = data.glass[k];
+        document.documentElement.dataset.material = data.material;
+        syncMaterial();
+        await saveMaterial(data.material);
+        persistPreferences();
+        scheduleSave();
+        renderSettingsView();
+        pushNotification({title:t('wb.saved')});
+      } catch { reportFailure(new Error(t('wb.invalid'))); }
+    };
+    panel.addEventListener('change', e => {
+      if (e.target.matches('#setting-lang,#setting-font-scale,#setting-pure-black,.font-pair select')) persistPreferences();
+      if (e.target.id === 'setting-lang') renderSettingsWorkspaces();
+    });
+    document.addEventListener('click', e => {
+      if (e.target.closest('[data-set-theme],[data-color-style],#theme-btn,#font-scale-reset')) persistPreferences();
+    });
   }
 
   async function renderSettingsView() {
     if ($('setting-lang') && window.hoshinoI18n) $('setting-lang').value = window.hoshinoI18n.getLang();
     syncThemeIcons();
     applyFontPreferences();
-    await Promise.all([renderSettingsWorkspaces(), loadAiEnvStatus()]);
+    await Promise.all([renderSettingsWorkspaces(), loadAiEnvStatus(), refreshIdentity()]);
   }
 
   function closeDrawer() {
@@ -3934,7 +4380,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         state.historyRemoteRef = target;
         updateHistoryScopeButtons(target);
         setStatus(`正在查看远程分支 ${target} 的提交历史（只读）`);
-        await loadRemoteHistory(target);
+        await showHistory(target);
         return;
       }
 
@@ -3959,7 +4405,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (state.historyScope === 'remote' && !remoteRef) state.historyScope = 'local';
       updateHistoryScopeButtons(remoteRef);
       if (state.historyScope === 'remote' && remoteRef) {
-        await loadRemoteHistory(remoteRef);
+        await showHistory(remoteRef);
       } else {
         const remote = $('git-remote-select')?.value || 'origin';
         setStatus(`当前操作远程仓库：${remote}${remoteRef ? `（追踪分支 ${remoteRef}）` : ''}`);
@@ -3978,11 +4424,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         state.historyScope = nextScope;
         state.expandedCommitHash = null;
         updateHistoryScopeButtons(remoteRef);
-        if (nextScope === 'remote') {
-          await loadRemoteHistory(remoteRef);
-        } else {
-          renderGitTimeline(state.localHistoryCache || [], { isRemote: false });
-        }
+        await showHistory(remoteRef);
       });
     });
 
@@ -4049,6 +4491,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
 
     $('ai-commit-btn').addEventListener('click', async () => {
+      const paths = checkedPaths();
+      if (!paths.length) return setStatus(t('wb.choose'));
+      const context = selectionContext;
+      const previousText = $('commit-msg-input').value;
       const btn = $('ai-commit-btn');
       const oldText = btn.textContent;
       btn.disabled = true;
@@ -4056,14 +4502,16 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       try {
         const res = await api('/api/ai/commit-message', {
           method: 'POST',
-          body: JSON.stringify({
+          body: JSON.stringify({ paths, detail: prefs.detail,
             provider: $('ai-provider')?.value || 'deepseek',
             baseUrl: ($('ai-base-url')?.value || 'https://api.deepseek.com/v1').trim(),
             model: ($('ai-chat-model')?.value || getConfiguredModels()[0] || 'deepseek-chat').trim(),
           }),
         });
-        if (res.message) {
-          $('commit-msg-input').value = res.message;
+        if (res.message && previousText === $('commit-msg-input').value && context === selectionContext && JSON.stringify(paths) === JSON.stringify(checkedPaths())) {
+          const { type, summary } = parseMessage(res.message, $('commit-type').value);
+          setSelectValue('commit-type', type);
+          $('commit-msg-input').value = summary;
         }
       } catch (err) {
         pushNotification({ type: 'error', title: t('notify.actionFailTitle'), body: err.message, detail: err.message });
@@ -4071,10 +4519,6 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         btn.disabled = false;
         btn.textContent = oldText;
       }
-    });
-    $('stage-all-btn').addEventListener('click', async () => {
-      await api('/api/git/stage-all', { method: 'POST' });
-      await loadPublishCenter();
     });
     $('run-build-btn').addEventListener('click', async () => {
       const btn = $('run-build-btn');
@@ -4126,33 +4570,6 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       } finally {
         btn.disabled = false;
         if (labelSpan) labelSpan.textContent = oldText;
-      }
-    });
-    $('do-commit-btn').addEventListener('click', async () => {
-      try {
-        const res = await api('/api/git/commit', {
-          method: 'POST',
-          body: JSON.stringify({
-            message: $('commit-msg-input').value,
-            tag: $('commit-tag-input').value,
-            stageAllFiles: false,
-          }),
-        });
-        $('commit-msg-input').value = '';
-        $('commit-tag-input').value = '';
-        commitDetailCache.clear();
-        state.expandedCommitHash = null;
-        pushNotification({
-          type: 'success',
-          title: t('notify.commitOkTitle'),
-          body: res.tagCreated
-            ? t('notify.commitOkTagBody', { branch: state.currentBranch, tag: res.tagCreated })
-            : t('notify.commitOkBody', { branch: state.currentBranch }),
-          detail: res.commitOut || '',
-        });
-        await loadPublishCenter();
-      } catch (err) {
-        pushNotification({ type: 'error', title: t('notify.actionFailTitle'), body: err.message, detail: err.message });
       }
     });
     $('do-push-btn').addEventListener('click', async () => {
@@ -4272,7 +4689,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       syncMaterial();
       syncAllCustomSelects();
       renderStartPage();
-      if (!state.workspaceDir) $('workspace-name').textContent = t('top.workspace');
+      $('workspace-name').textContent = state.workspaces.find(w => w.id === state.activeWorkspaceId)?.name || t('top.workspace');
       if (state.appVersion && $('settings-about-ver')) {
         $('settings-about-ver').textContent = `v${state.appVersion} · ${t('settings.aboutDesc')}`;
       }
@@ -4420,6 +4837,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       setSelectValue('dash-section', 'all');
       setSelectValue('dash-status', 'all');
       $('meta-cover').replaceChildren(new Option('—', ''));
+      historyRequest++;
+      selectionContext = '';
+      historyCache.clear();
+      closeDeploy();
+      $('history-search').value = '';
+      state.historyScope = 'local';
       $('commit-msg-input').value = $('commit-tag-input').value = '';
       $('friends-grid').replaceChildren();
       $('media-grid').replaceChildren();
@@ -4463,13 +4886,15 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     }
     renderStartPage();
     if (state.activeView === 'posts') renderPostsDashboard();
-    if (state.activeView === 'publish') loadPublishCenter();
+    if (state.activeView === 'publish') await loadPublishCenter();
     if (state.activeView === 'friends') loadFriends();
     if (state.activeView === 'ai') syncAiPreviewPane();
-    Promise.all([loadImages(), refreshGitBadge()]).catch(() => {});
+    Promise.all([loadImages(), state.activeView !== 'publish' && refreshGitBadge()]).catch(() => {});
   }
 
   async function init() {
+    const startup = await window.hoshinoDesktop?.getWindowState?.();
+    if (startup?.preferences) restorePrefs(startup.preferences);
     // 清理旧版本可能残留在 localStorage 的大尺寸 Base64 背景图，释放启动解析开销
     if (localStorage.getItem('hoshino-studio-custom-bg')) {
       localStorage.removeItem('hoshino-studio-custom-bg');
@@ -4494,6 +4919,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     initSplitResizer();
     initCustomTooltips();
     enhanceAllSelects();
+    initSettings();
+    initPublishing();
     setEditorMode(localStorage.getItem('hoshino-studio-editor-mode') || 'split');
     bindEvents();
     loadAiConfig();

@@ -19,7 +19,7 @@ import {
 import { listImages, listImagesWithUsage, importImageBuffer, deleteImage } from '../core/images.mjs';
 import { listFriends, addFriend, removeFriend } from '../core/friends.mjs';
 import {
-  getDetailedGitStatus,
+  getDetailedGitStatus, gitIdentity, mergeDraft, mergeCandidates,
   getFileDiff,
   stageFile,
   unstageFile,
@@ -429,7 +429,7 @@ export function startBridgeServer({
         const b = await readJsonBody(req);
         const m = String(b.dataUrl || '').match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
         if (!m) return sendJson(res, 400, { error: '无效图片数据' });
-        return sendJson(res, 201, await importImageBuffer(ws, { buffer: Buffer.from(m[1], 'base64'), originalName: b.filename || 'paste', preset: b.preset || 'cover' }));
+        return sendJson(res, 201, await importImageBuffer(ws, { buffer: Buffer.from(m[1], 'base64'), originalName: b.filename || 'paste', preset: b.preset || 'cover', webp: b.webp, quality: b.quality, naming: b.naming, article: b.article }));
       }
       if (method === 'DELETE' && pathname.startsWith('/api/images/')) {
         return deleteImage(ws, pathname.slice('/api/images/'.length)) ? sendJson(res, 200, { deleted: true }) : sendJson(res, 404, { error: '不存在' });
@@ -447,19 +447,22 @@ export function startBridgeServer({
 
       // 6. Git 与部署 API
       if (method === 'GET' && pathname === '/api/git/status') {
-        const status = getDetailedGitStatus(ws);
-        if (!status.available) return sendJson(res, 200, status);
+        const status = getDetailedGitStatus(ws, urlObj.searchParams.has('brief'));
+        if (!status.available || urlObj.searchParams.has('brief')) return sendJson(res, 200, status);
         return sendJson(res, 200, {
           ...status,
           branches: listBranches(ws),
-          history: getCommitHistory(ws, 25),
+          drafts: ['main','master'].includes(status.branch) ? mergeCandidates(ws) : [],
+          history: getCommitHistory(ws, 100),
           latest: getLatestCommitInfo(ws),
         });
       }
+      if (method === 'GET' && pathname === '/api/git/identity') return sendJson(res, 200, gitIdentity(ws));
+      if (method === 'POST' && pathname === '/api/git/merge') return sendJson(res, 200, mergeDraft(ws, await readJsonBody(req)));
       if (method === 'GET' && pathname === '/api/git/history') {
         const ref = urlObj.searchParams.get('ref') || '';
         const limit = Math.min(100, Math.max(1, Number(urlObj.searchParams.get('limit') || 25) || 25));
-        return sendJson(res, 200, { ref, history: getCommitHistory(ws, limit, ref) });
+        return sendJson(res, 200, { ref, history: getCommitHistory(ws, limit, ref, urlObj.searchParams.has("all")) });
       }
       if (method === 'GET' && pathname === '/api/git/branches') return sendJson(res, 200, listBranches(ws));
       if (method === 'POST' && pathname === '/api/git/branches/checkout') {
@@ -490,7 +493,7 @@ export function startBridgeServer({
         return sendJson(res, 200, resetToCommit(ws, b.hash, b.mode));
       }
       if (method === 'GET' && pathname === '/api/git/diff') {
-        return sendJson(res, 200, { diff: getFileDiff(ws, urlObj.searchParams.get('path') || '', urlObj.searchParams.get('staged') === '1') });
+        return sendJson(res, 200, { diff: getFileDiff(ws, urlObj.searchParams.get('path') || '', urlObj.searchParams.get('staged') === '1', urlObj.searchParams.has('combined')) });
       }
       if (method === 'POST' && pathname === '/api/git/stage') { stageFile(ws, (await readJsonBody(req)).path); return sendJson(res, 200, getDetailedGitStatus(ws)); }
       if (method === 'POST' && pathname === '/api/git/unstage') { unstageFile(ws, (await readJsonBody(req)).path); return sendJson(res, 200, getDetailedGitStatus(ws)); }
@@ -596,7 +599,7 @@ export function startBridgeServer({
         const base = String(b.baseUrl || wsEnv.AI_BASE_URL || 'https://api.deepseek.com/v1').trim();
         const model = String(b.model || wsEnv.AI_MODEL || 'deepseek-chat').trim();
         if (provider !== 'ollama' && !serverKey) return sendJson(res, 400, { error: '管理器目录 .env.local 未配置 DEEPSEEK_API_KEY' });
-        const ctx = getCommitDiffContext(ws, 4000);
+        const ctx = getCommitDiffContext(ws, 4000, b.paths);
         if (!ctx) return sendJson(res, 400, { error: '当前没有可总结的 Git 变更' });
         const headers = { 'Content-Type': 'application/json' };
         if (provider !== 'ollama' && serverKey) headers.Authorization = `Bearer ${serverKey}`;
@@ -607,14 +610,14 @@ export function startBridgeServer({
             model,
             temperature: 0.3,
             messages: [
-              { role: 'system', content: '你是 Git 提交说明生成器。严格输出单行 Conventional Commits：英文前缀 + 冒号空格 + 简洁中文说明（如 content: 新增文章、feat: 新增功能、fix: 修复问题），不超过 50 字，无引号无解释。' },
+              { role: 'system', content: '只返回 JSON 对象，type 为 content、feat、fix、style、docs 或 chore。summary 为不带前缀的中文提交说明。' + (b.detail ? '首行简述，空行后分点说明。' : '限单行 50 字。') },
               { role: 'user', content: ctx },
             ],
           }),
         });
         const text = await up.text();
         if (!up.ok) return sendJson(res, up.status, { error: `模型接口报错 (${up.status}): ${text.slice(0, 300)}` });
-        const msg = (JSON.parse(text)?.choices?.[0]?.message?.content || '').trim().split(/\r?\n/)[0].replace(/^["'`]+|["'`]+$/g, '').trim();
+        const msg = (JSON.parse(text)?.choices?.[0]?.message?.content || '').trim().replace(/^["'`]+|["'`]+$/g, '').trim();
         return sendJson(res, 200, { message: msg });
       }
 

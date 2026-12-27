@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getWorkspacePaths } from './workspace.mjs';
@@ -52,18 +53,35 @@ export function listImagesWithUsage(workspaceDir) {
   });
 }
 
-export async function importImageBuffer(workspaceDir, { buffer, originalName = 'image', preset = 'cover' }) {
+export async function importImageBuffer(workspaceDir, { buffer, originalName = 'image', preset = 'cover', webp = true, quality, naming, article }) {
   const { imgDir } = getWorkspacePaths(workspaceDir);
   fs.mkdirSync(imgDir, { recursive: true });
   const base = path.parse(originalName).name.trim().replace(/[^\w\u4e00-\u9fa5-]/g, '-');
-  const finalBase = `${base || 'img'}-${Date.now().toString(36).slice(-5)}`;
-  const outFile = `${finalBase}.webp`;
-  const outPath = path.join(imgDir, outFile);
-  const cfg = PRESETS[preset] || PRESETS.cover;
-
+  const cfg = Object.hasOwn(PRESETS, preset) ? PRESETS[preset] : PRESETS.cover;
   const beforeKB = Math.max(1, Math.round(buffer.length / 1024));
   const sharp = await getSharp();
-  await sharp(buffer).resize({ width: cfg.maxWidth, withoutEnlargement: true }).webp({ quality: cfg.quality }).toFile(outPath);
+  const input = sharp(buffer);
+  let bytes = buffer;
+  let ext = 'webp';
+  if (webp !== false) {
+    const q = Number.isInteger(quality) && quality >= 60 && quality <= 95 ? quality : cfg.quality;
+    bytes = await input.rotate().resize({ width: cfg.maxWidth, withoutEnlargement: true }).webp({ quality: q }).toBuffer();
+  } else {
+    const info = await input.metadata();
+    if (!['png', 'jpeg', 'gif', 'webp'].includes(info.format)) throw new Error('PNG / JPEG / GIF / WebP only');
+    ext = info.format === 'jpeg' ? 'jpg' : info.format;
+  }
+  const post = path.parse(String(article || '')).name.replace(/[^\w\u4e00-\u9fa5-]/g, '-');
+  const numbered = naming === 'article' && post;
+  const stem = (numbered ? post : naming === 'date' ? new Date().toISOString().slice(0,10).replaceAll('-', '') + '-' + randomBytes(3).toString('hex') : base || 'img').slice(0,90);
+  let finalBase, outPath, outFile;
+  for (let n = 1; ; n++) {
+    finalBase = numbered || n > 1 ? `${stem}-${String(n).padStart(2,'0')}` : stem;
+    outFile = `${finalBase}.${ext}`;
+    outPath = path.join(imgDir, outFile);
+    try { fs.writeFileSync(outPath, bytes, { flag: 'wx' }); break; }
+    catch (err) { if (err.code !== 'EEXIST' || n >= 10000) throw err; }
+  }
   const afterKB = Math.max(1, Math.round(fs.statSync(outPath).size / 1024));
   const webPath = `/img/${outFile}`;
   return { outPath, webPath, markdown: `![${finalBase}](${webPath})`, beforeKB, afterKB };

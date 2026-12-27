@@ -1403,7 +1403,7 @@ html.has-custom-bg :is(.topbar, .rail, .sidebar),
 }
 .rail-btn.is-active, .post-item.is-active, .toolbar, .ai-composer {
   background:
-    radial-gradient(circle 135px at var(--light-x, 15%) var(--light-y, 0%), var(--glass-flare), transparent),
+    var(--pointer-glow), radial-gradient(circle 135px at 15% 0%, var(--glass-flare), transparent),
     linear-gradient(125deg, var(--glass-reflex), transparent 60%), var(--glass-control);
   box-shadow: var(--glass-edge), var(--glass-cast);
 }
@@ -1442,7 +1442,7 @@ html.has-custom-bg :is(.topbar, .rail, .sidebar),
 #editor-mode-switch .mode-btn.is-active { color: var(--studio-on-accent); }
 #editor-mode-switch::before, #new-post-btn, #save-post, #dash-new-post-btn, #ai-send-btn {
   background:
-    radial-gradient(ellipse 55px 28px at var(--light-x, 26%) var(--light-y, -25%), #fff4, transparent),
+    var(--pointer-glow), radial-gradient(ellipse 55px 28px at 26% -25%, #fff4, transparent),
     linear-gradient(to bottom, #ffffff12, transparent 55%, #1010200a), var(--studio-accent);
   color: var(--studio-on-accent);
   box-shadow: inset 0 1px 1px #fff7, inset 0 -1px 1px #122b5626, 0 3px 8px var(--studio-accent-soft);
@@ -1484,7 +1484,7 @@ html[data-material] .glass-surface {
 }
 html[data-material="soft"] .glass-surface {
   --glass-radius: 23px;
-  background-image: radial-gradient(circle 170px at var(--light-x, 20%) var(--light-y, 0%), var(--glass-glow), transparent 85%);
+  background-image: var(--pointer-glow), radial-gradient(circle 170px at 20% 0%, var(--glass-glow), transparent 85%);
   backdrop-filter: blur(var(--glass-blur)) saturate(155%);
   box-shadow:
     inset 0 1px 1px var(--glass-line),
@@ -1499,11 +1499,11 @@ html[data-material="soft"] .glass-surface {
 }
 html[data-material="crystal"] .glass-surface {
   --glass-radius: 32px;
-  background-image: radial-gradient(circle 130px at var(--light-x, 10%) var(--light-y, 4%), var(--glass-glow), transparent);
+  background-image: var(--pointer-glow), radial-gradient(circle 130px at 10% 4%, var(--glass-glow), transparent);
   backdrop-filter: blur(calc(var(--glass-blur) * var(--lens-blur-ratio, .3333))) saturate(160%);
   /* 亮边、暗带与内侧反光模拟凸透镜，亮边朝向指针。 */
   box-shadow:
-    inset var(--rim-x, 1px) var(--rim-y, 1.5px) 2px 1px var(--lens-light),
+    inset 1px 1.5px 2px 1px var(--lens-light),
     inset 0 0 2px 1.5px var(--glass-line),
     inset 0 0 5px 5px var(--lens-shade),
     inset 0 0 12px 9px var(--lens-edge),

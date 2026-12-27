@@ -48,29 +48,30 @@ jobs:
 `;
 
 function runGit(workspaceDir, args) {
-  return spawnSync('git', args, { cwd: workspaceDir, encoding: 'utf8' });
+  return spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: workspaceDir, encoding: 'utf8', windowsHide: true });
 }
 
-export function getDetailedGitStatus(workspaceDir) {
-  const res = runGit(workspaceDir, ['status', '--porcelain', '-uall']);
+export function getDetailedGitStatus(workspaceDir, brief = false) {
+  const res = runGit(workspaceDir, ['status', '--porcelain', '--no-renames', '-z', '-uall']);
   if (res.status !== 0) {
     return { available: false, uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
   }
+  if (brief) return { available: true, count: res.stdout.split('\0').length - 1 };
   const branch = runGit(workspaceDir, ['branch', '--show-current']).stdout.trim() || 'HEAD';
   const upstreamRes = runGit(workspaceDir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
   const upstream = upstreamRes.status === 0 ? upstreamRes.stdout.trim() : '';
-  const ahead = runGit(workspaceDir, ['rev-list', '--count', '@{upstream}..HEAD']);
+  const ahead = upstream && runGit(workspaceDir, ['rev-list', '--count', '@{upstream}..HEAD']);
   const files = res.stdout
-    .split(/\r?\n/)
+    .split('\0')
     .filter(Boolean)
     .map((line) => {
       const indexStatus = line[0];
       const workTreeStatus = line[1];
-      let filePath = line.slice(3).trim();
-      if (filePath.startsWith('"') && filePath.endsWith('"')) filePath = filePath.slice(1, -1);
+      const filePath = line.slice(3);
       const untracked = indexStatus === '?' && workTreeStatus === '?';
       return {
         path: filePath,
+        deleted: workTreeStatus === 'D' || (indexStatus === 'D' && workTreeStatus === ' '),
         staged: !untracked && indexStatus !== ' ',
         unstaged: untracked || workTreeStatus !== ' ',
         untracked,
@@ -79,22 +80,30 @@ export function getDetailedGitStatus(workspaceDir) {
   return { available: true, branch, upstream, files, ahead: ahead.status === 0 ? Number(ahead.stdout.trim()) : null };
 }
 
-export function getFileDiff(workspaceDir, filePath, staged = false) {
+export function getFileDiff(workspaceDir, filePath, staged = false, combined = false) {
   const safePath = filePath.replace(/\\/g, '/');
   const fullPath = path.resolve(workspaceDir, safePath);
-  if (!fullPath.startsWith(path.resolve(workspaceDir))) throw new Error('非法文件路径');
+  if (!fullPath.startsWith(path.resolve(workspaceDir) + path.sep)) throw new Error('非法文件路径');
 
-  const statusLine = runGit(workspaceDir, ['status', '--porcelain', '--', safePath]).stdout.trim();
+  const statusLine = runGit(workspaceDir, ['--literal-pathspecs', 'status', '--porcelain', '--', safePath]).stdout.trim();
   if (statusLine.startsWith('??')) {
     if (!fs.existsSync(fullPath)) return '';
+    if (!fs.realpathSync(fullPath).startsWith(fs.realpathSync(workspaceDir) + path.sep)) throw new Error('非法文件路径');
     const stat = fs.statSync(fullPath);
+    if (!stat.isFile()) return '';
     if (stat.size > 200 * 1024) return `--- 新文件（二进制或大于 200KB，共 ${Math.round(stat.size / 1024)} KB）---`;
-    return fs.readFileSync(fullPath, 'utf8').split(/\r?\n/).slice(0, 300).map((l) => `+${l}`).join('\n');
+    const buffer = fs.readFileSync(fullPath);
+    if (buffer.includes(0)) return 'Binary · ' + stat.size + ' B';
+    return buffer.toString('utf8').split(/\r?\n/).slice(0, 300).map((l) => `+${l}`).join('\n');
   }
 
-  const res = runGit(workspaceDir, staged ? ['diff', '--cached', '--', safePath] : ['diff', '--', safePath]);
+  if (combined) {
+    const diff = runGit(workspaceDir, ['--literal-pathspecs', 'diff', 'HEAD', '--', safePath]);
+    if (diff.status === 0) return diff.stdout || '';
+  }
+  const res = runGit(workspaceDir, staged ? ['--literal-pathspecs', 'diff', '--cached', '--', safePath] : ['--literal-pathspecs', 'diff', '--', safePath]);
   if (res.stdout.trim()) return res.stdout;
-  const fallback = runGit(workspaceDir, staged ? ['diff', '--', safePath] : ['diff', '--cached', '--', safePath]);
+  const fallback = runGit(workspaceDir, staged ? ['--literal-pathspecs', 'diff', '--', safePath] : ['--literal-pathspecs', 'diff', '--cached', '--', safePath]);
   return fallback.stdout || '（无文本差异，可能为二进制文件）';
 }
 
@@ -104,7 +113,7 @@ export function stageFile(workspaceDir, filePath) {
 }
 
 export function unstageFile(workspaceDir, filePath) {
-  const res = runGit(workspaceDir, ['reset', 'HEAD', '--', filePath]);
+  const res = runGit(workspaceDir, ['--literal-pathspecs', 'reset', 'HEAD', '--', filePath]);
   if (res.status !== 0) throw new Error(res.stderr || '取消暂存失败');
 }
 
@@ -115,20 +124,21 @@ export function stageAll(workspaceDir) {
 
 export function discardFile(workspaceDir, filePath) {
   const fullPath = path.resolve(workspaceDir, filePath);
-  if (!fullPath.startsWith(path.resolve(workspaceDir))) throw new Error('非法文件路径');
-  const statusLine = runGit(workspaceDir, ['status', '--porcelain', '--', filePath]).stdout.trim();
+  if (!fullPath.startsWith(path.resolve(workspaceDir) + path.sep)) throw new Error('非法文件路径');
+  const statusLine = runGit(workspaceDir, ['--literal-pathspecs', 'status', '--porcelain', '--', filePath]).stdout.trim();
   if (statusLine.startsWith('??')) {
     if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
     return;
   }
-  runGit(workspaceDir, ['reset', 'HEAD', '--', filePath]);
-  const res = runGit(workspaceDir, ['checkout', '--', filePath]);
+  runGit(workspaceDir, ['--literal-pathspecs', 'reset', 'HEAD', '--', filePath]);
+  const res = runGit(workspaceDir, ['--literal-pathspecs', 'checkout', '--', filePath]);
   if (res.status !== 0) throw new Error(res.stderr || '还原失败');
 }
 
-export function getCommitHistory(workspaceDir, limit = 25, ref = '') {
+export function getCommitHistory(workspaceDir, limit = 25, ref = '', all = false) {
   const cleanRef = String(ref || '').trim();
-  const args = ['log'];
+  const args = ['log', '--topo-order'];
+  if (all) args.push('--all');
   if (cleanRef) {
     if (cleanRef.startsWith('-') || !/^[A-Za-z0-9._\/@-]+$/.test(cleanRef)) return [];
     const check = runGit(workspaceDir, ['rev-parse', '--verify', '--quiet', cleanRef]);
@@ -139,14 +149,14 @@ export function getCommitHistory(workspaceDir, limit = 25, ref = '') {
     '-n',
     String(limit),
     '--date=format:%Y-%m-%d %H:%M',
-    '--pretty=format:%H%x1f%h%x1f%ad%x1f%ar%x1f%an%x1f%D%x1f%s%x1f%b%x1e'
+    '--pretty=format:%H%x1f%h%x1f%ad%x1f%ar%x1f%an%x1f%D%x1f%P%x1f%s%x1f%b%x1e'
   );
   const res = runGit(workspaceDir, args);
   if (res.status !== 0) return [];
 
   const unpushedSet = new Set();
-  if (!cleanRef) {
-    const up = runGit(workspaceDir, ['rev-list', '@{upstream}..HEAD']);
+  if (!cleanRef && !all) {
+    const up = runGit(workspaceDir, ['rev-list', '-n', String(limit), '@{upstream}..HEAD']);
     if (up.status === 0) {
       for (const line of up.stdout.split(/\r?\n/)) {
         const h = line.trim();
@@ -160,10 +170,11 @@ export function getCommitHistory(workspaceDir, limit = 25, ref = '') {
     .map((r) => r.trim())
     .filter(Boolean)
     .map((rec) => {
-      const [fullHash = '', hash = '', date = '', relDate = '', author = '', refs = '', subject = '', body = ''] = rec.split('\x1f');
+      const [fullHash = '', hash = '', date = '', relDate = '', author = '', refs = '', parents = '', subject = '', body = ''] = rec.split('\x1f');
       const cleanFull = fullHash.trim();
       return {
         fullHash: cleanFull,
+        parents: parents.split(" ").filter(Boolean),
         hash: hash.trim(),
         date: date.trim(),
         relDate: relDate.trim(),
@@ -190,7 +201,7 @@ export function getCommitDetails(workspaceDir, hash) {
   if (metaRes.status !== 0) throw new Error(metaRes.stderr || '读取 Commit 详情失败');
   const [fullHash = '', shortHash = '', author = '', email = '', date = '', refs = '', subject = '', body = ''] = metaRes.stdout.split('\x1f');
 
-  const filesRes = runGit(workspaceDir, ['show', '--name-status', '--format=', cleanHash]);
+  const filesRes = runGit(workspaceDir, ['show', '--diff-merges=first-parent', '--name-status', '--format=', cleanHash]);
   const files = (filesRes.stdout || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -319,22 +330,23 @@ export function getLatestCommitInfo(workspaceDir) {
   };
 }
 
-export function getCommitDiffContext(workspaceDir, maxChars = 4000) {
+export function getCommitDiffContext(workspaceDir, maxChars = 4000, paths) {
   const detailed = getDetailedGitStatus(workspaceDir);
   const safeFiles = detailed.files.filter((f) => !/(^|\/)\.env(\.|$)/i.test(f.path));
   if (safeFiles.length === 0) return '';
   const staged = safeFiles.filter((f) => f.staged);
   const useStaged = staged.length > 0;
-  const targets = useStaged ? staged : safeFiles;
+  const targets = Array.isArray(paths) ? safeFiles.filter(f => paths.includes(f.path)) : useStaged ? staged : safeFiles;
+  if (!targets.length) return "";
   const summary = targets.map((f) => `- [${f.untracked ? '新增' : f.staged ? '已暂存' : '已修改'}] ${f.path}`).join('\n');
   const diffs = [];
   for (const f of targets.slice(0, 12)) {
     try {
-      const d = getFileDiff(workspaceDir, f.path, useStaged);
+      const d = getFileDiff(workspaceDir, f.path, useStaged, Array.isArray(paths));
       if (d) diffs.push(`### ${f.path}\n${d.slice(0, 900)}`);
     } catch {}
   }
-  return `变更范围：${useStaged ? '已暂存文件' : '工作区未暂存文件'}\n文件列表：\n${summary}\n\n差异片段：\n${diffs.join('\n\n')}`.slice(0, maxChars);
+  return `变更范围：${Array.isArray(paths) ? '选中文件' : useStaged ? '已暂存文件' : '工作区未暂存文件'}\n文件列表：\n${summary}\n\n差异片段：\n${diffs.join('\n\n')}`.slice(0, maxChars);
 }
 
 function stripAnsi(text) {
@@ -371,13 +383,27 @@ export function runBuildCheck(workspaceDir) {
   return { ok, summary, output };
 }
 
-export function commitChanges(workspaceDir, { message, tag = '', stageAllFiles = false }) {
+export function commitChanges(workspaceDir, { message, tag = '', stageAllFiles = false, paths, branch }) {
   if (!message || !String(message).trim()) throw new Error('提交说明不能为空');
-  if (stageAllFiles) stageAll(workspaceDir);
-  if (!runGit(workspaceDir, ['diff', '--cached', '--name-only']).stdout.trim()) {
+  if (tag && (!/^v?[\w][\w.-]*$/.test(tag) || runGit(workspaceDir, ['check-ref-format', 'refs/tags/' + tag]).status ||
+      !runGit(workspaceDir, ['show-ref', '--verify', '--quiet', 'refs/tags/' + tag]).status)) throw new Error('标签无效或已存在');
+  if (paths !== undefined) {
+    const current = getDetailedGitStatus(workspaceDir);
+    const known = new Set(current.files.map(f => f.path));
+    if (current.branch !== branch || !Array.isArray(paths) || !paths.length || paths.some(p => !known.has(p))) {
+      throw new Error('分支或文件状态已变化，请刷新后重试');
+    }
+    // 只提交选中的路径，其他文件即使已暂存也不会被带入提交。
+    const fresh = current.files.filter(f => f.untracked && paths.includes(f.path));
+    if (fresh.length) {
+      const add = runGit(workspaceDir, ['--literal-pathspecs', 'add', '--', ...fresh.map(f => f.path)]);
+      if (add.status !== 0) throw new Error(add.stderr || 'git add 失败');
+    }
+  } else if (stageAllFiles) stageAll(workspaceDir);
+  if (!paths && !runGit(workspaceDir, ['diff', '--cached', '--name-only']).stdout.trim()) {
     throw new Error('暂存区为空，请先勾选要提交的文件或点击“全部暂存”');
   }
-  const commit = runGit(workspaceDir, ['commit', '-m', message.trim()]);
+  const commit = runGit(workspaceDir, ['--literal-pathspecs', 'commit', '-m', message.trim(), ...(paths ? ['--only', '--', ...paths] : [])]);
   if (commit.status !== 0) throw new Error(commit.stderr || commit.stdout || 'git commit 失败');
   let tagCreated = '';
   if (tag && String(tag).trim()) {
@@ -458,4 +484,27 @@ export function toggleVercelConfig(workspaceDir, enable) {
   if (enable) fs.writeFileSync(vercelJson, JSON.stringify(DEFAULT_VERCEL_JSON, null, 2) + '\n', 'utf8');
   else if (fs.existsSync(vercelJson)) fs.unlinkSync(vercelJson);
   return getDeployConfig(workspaceDir);
+}
+
+export function gitIdentity(dir) {
+  const read = key => runGit(dir, ['config', '--get', key]).stdout.trim();
+  return { name: read('user.name'), email: read('user.email') };
+}
+
+export function mergeCandidates(dir) {
+  const result = runGit(dir, ['branch', '--no-merged', 'HEAD', '--format=%(refname:short)']);
+  return result.status === 0 ? result.stdout.trim().split(/\r?\n/).filter(Boolean) : [];
+}
+
+export function mergeDraft(dir, { source, target }) {
+  const current = getDetailedGitStatus(dir);
+  if (!runGit(dir, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).status) throw new Error('请先完成正在进行的合并');
+  if (current.files.length || !['main', 'master'].includes(target) || target !== current.branch ||
+      !mergeCandidates(dir).includes(source)) throw new Error('请先切换到干净的主分支，并确认草稿尚未合并');
+  const result = runGit(dir, ['merge', '--no-ff', '-m', 'content: 合并草稿 ' + source, '--', 'refs/heads/' + source]);
+  if (result.status !== 0) {
+    if (!runGit(dir, ['rev-parse', '--verify', 'MERGE_HEAD']).status) runGit(dir, ['merge', '--abort']);
+    throw new Error(result.stderr || result.stdout || '合并失败');
+  }
+  return { output: result.stdout };
 }
