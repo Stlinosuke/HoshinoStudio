@@ -1368,6 +1368,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     anchor?.classList.add('is-open');
     anchor?.setAttribute('aria-expanded', 'true');
     placePopup(menu, anchor, right, limit);
+    const search = menu.querySelector('input[type=search]');
+    if (search) return search.focus({ preventScroll:true });
     const selected = menu.querySelector('.is-selected') || menu.querySelector('button');
     selected?.focus({ preventScroll: true });
     selected?.scrollIntoView({ block: 'nearest' });
@@ -3160,7 +3162,39 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   const DEFAULT_EDITOR_EN = "'JetBrains Mono'";
   const DEFAULT_EDITOR_ZH = "'MiSans'";
 
-  let fontAvailabilityCache = null;
+  let systemFonts;
+  let fontRequest;
+  const fontAliases = new Map();
+  const fontKey = name => name.trim().toLowerCase();
+
+  // 只在首次打开字体菜单时枚举。保存稳定的家族名，搜索同时匹配本地名称。
+  async function getFontCatalog() {
+    if (systemFonts) return systemFonts;
+    if (fontRequest) return fontRequest;
+    fontRequest = (async () => {
+      let rows = await window.hoshinoDesktop?.listSystemFonts?.().catch(() => []);
+      if (!rows?.length && window.queryLocalFonts) {
+        try { rows = await window.queryLocalFonts(); } catch { /* Keep preset choices. */ }
+      }
+      const families = new Map();
+      for (const { family, local, zh, tw } of rows || []) {
+        if (!family || families.has(family)) continue;
+        const names = [...new Set([family, local, zh, tw].filter(Boolean))];
+        const entry = { family, names, search:fontKey(names.join(' ')) };
+        families.set(family, entry);
+        for (const name of names) fontAliases.set(fontKey(name), entry);
+      }
+      systemFonts = [...families.values()].sort((a,b) => a.family.localeCompare(b.family));
+      // Do not mistake the generated Studio* aliases for installed families.
+      for (const face of document.fonts) {
+        const name = face.family.replace(/^['"]+|['"]+$/g, '');
+        if (fontKey(name) === 'misans' && !fontAliases.has(fontKey(name))) fontAliases.set(fontKey(name), { family:name, names:[name], search:fontKey(name) });
+      }
+      updateFontLivePreview(resolvedFonts);
+      return systemFonts;
+    })();
+    return fontRequest;
+  }
 
   function parseFontFamilies(stackStr) {
     return String(stackStr || '')
@@ -3169,68 +3203,21 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       .filter((name) => name && !FONT_GENERICS.has(name.toLowerCase()));
   }
 
-  function isWebFontDeclared(family) {
-    if (!family || !document.fonts) return false;
-    const target = family.toLowerCase();
-    for (const face of document.fonts) {
-      const name = String(face.family || '').replace(/^['"]+|['"]+$/g, '').trim().toLowerCase();
-      if (name === target) return true;
+  function isStackAvailable(stack) {
+    if (!systemFonts?.length) return true;
+    const [primary] = parseFontFamilies(stack);
+    return !primary || fontAliases.has(fontKey(primary));
+  }
+
+  function setFontSelection(select, value) {
+    const custom = select.querySelector('[data-system-font]');
+    if (custom && custom.value !== value) custom.remove();
+    if (value && !Array.from(select.options).some(opt => opt.value === value)) {
+      const opt = new Option(parseFontFamilies(value)[0] || value, value);
+      opt.dataset.systemFont = 'true';
+      select.add(opt);
     }
-    return false;
-  }
-
-  function probeSingleFont(family, isCjk) {
-    if (!family) return false;
-    if (family.toLowerCase() === 'misans' && isWebFontDeclared('MiSans')) return true;
-    try {
-      const canvas = probeSingleFont.canvas || (probeSingleFont.canvas = document.createElement('canvas'));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return true;
-      const sample = isCjk ? '星野博客永字八法中文排版测试' : 'mmmmmmmmmmlli10WwGgQq@';
-      const bases = ['monospace', 'sans-serif', 'serif'];
-      const safeName = family.replace(/"/g, '\\"');
-      for (const base of bases) {
-        ctx.font = `48px ${base}`;
-        const baseWidth = ctx.measureText(sample).width;
-        ctx.font = `48px "${safeName}", ${base}`;
-        const testWidth = ctx.measureText(sample).width;
-        if (Math.abs(testWidth - baseWidth) > 0.25) return true;
-      }
-      return false;
-    } catch {
-      return true;
-    }
-  }
-
-  function isStackAvailable(stackStr, isCjk) {
-    const families = parseFontFamilies(stackStr);
-    if (!families.length) return true;
-    const map = ensureFontAvailabilityDetected();
-    return families.some((f) => map.get(`${isCjk ? 'zh' : 'en'}:${f}`) !== false);
-  }
-
-  function ensureFontAvailabilityDetected(force = false) {
-    if (fontAvailabilityCache && !force) return fontAvailabilityCache;
-    const cache = new Map();
-    document.querySelectorAll('.font-pair select').forEach((sel) => {
-      const isCjk = sel.id.endsWith('-zh');
-      Array.from(sel.options).forEach((opt) => {
-        if (!opt.value) {
-          opt.dataset.unavailable = '0';
-          return;
-        }
-        const families = parseFontFamilies(opt.value);
-        let available = false;
-        for (const fam of families) {
-          const key = `${isCjk ? 'zh' : 'en'}:${fam}`;
-          if (!cache.has(key)) cache.set(key, probeSingleFont(fam, isCjk));
-          if (cache.get(key)) available = true;
-        }
-        opt.dataset.unavailable = available ? '0' : '1';
-      });
-    });
-    fontAvailabilityCache = cache;
-    return cache;
+    select.value = value || '';
   }
 
   function buildWeightFaceRules(alias, families, unicodeRange, fallbackFamilies = []) {
@@ -3270,7 +3257,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       buildWeightFaceRules('StudioEditorLatin', parseFontFamilies(edEn), FONT_UNICODE_LATIN, ['JetBrains Mono', 'Cascadia Code', 'Consolas']),
       buildWeightFaceRules('StudioEditorCJK', parseFontFamilies(edZh), FONT_UNICODE_CJK, ['MiSans']),
     ].filter(Boolean);
-    styleEl.textContent = rules.join('\n');
+    const css = rules.join('\n');
+    if (styleEl.textContent !== css) styleEl.textContent = css;
   }
 
   function buildIsolatedStack(latinAlias, cjkAlias, zhRaw, generic) {
@@ -3295,32 +3283,27 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     };
   }
 
+  let resolvedFonts;
   function updateFontLivePreview(resolved) {
-    const labelOf = (stack, fallback) => parseFontFamilies(stack)[0] || fallback;
-    const latinEl = $('font-live-latin-name');
-    const cjkEl = $('font-live-cjk-name');
-    const codeEl = $('font-live-code-name');
-    if (!latinEl && !cjkEl && !codeEl) return;
-    const detected = Boolean(fontAvailabilityCache);
-    if (latinEl) {
-      const ok = !detected || isStackAvailable(resolved.uiEn, false);
-      const name = parseFontFamilies(resolved.uiEn).join(' / ') || 'Google Sans / Segoe UI';
-      latinEl.textContent = ok ? name : `${name}${t('font.fallbackWarn')}`;
-      latinEl.classList.toggle('is-fallback', !ok);
+    if (!resolved) return;
+    function describe(stack, defaults) {
+      const names = parseFontFamilies(stack);
+      if (!systemFonts?.length) return { name: names.join(' / ') };
+      const candidates = [...names, ...defaults];
+      const name = candidates.find(f => fontAliases.has(fontKey(f)));
+      if (!name) return { name: names[0], warn:true };
+      return { name, warn:false };
     }
-    if (cjkEl) {
-      const ok = !detected || isStackAvailable(resolved.uiZh, true);
-      const name = labelOf(resolved.uiZh, 'MiSans');
-      cjkEl.textContent = ok ? name : `${name}${t('font.fallbackWarn')}`;
-      cjkEl.classList.toggle('is-fallback', !ok);
+    function display(id, ...choices) {
+      const element = $(id);
+      const warn = choices.some(choice => choice.warn);
+      element.textContent = choices.map(choice => choice.name).join(' + ') + (warn ? t('font.fallbackWarn') : '');
+      element.classList.toggle('is-fallback', warn);
     }
-    if (codeEl) {
-      const okEn = !detected || isStackAvailable(resolved.edEn, false);
-      const okZh = !detected || isStackAvailable(resolved.edZh, true);
-      const text = `${labelOf(resolved.edEn, 'JetBrains Mono')} + ${labelOf(resolved.edZh, 'MiSans')}`;
-      codeEl.textContent = okEn && okZh ? text : `${text}${t('font.fallbackWarn')}`;
-      codeEl.classList.toggle('is-fallback', !(okEn && okZh));
-    }
+    display('font-live-latin-name', describe(resolved.uiEn, ['Google Sans', 'Segoe UI']));
+    display('font-live-cjk-name', describe(resolved.uiZh, ['MiSans']));
+    display('font-live-code-name', describe(resolved.edEn, ['JetBrains Mono', 'Cascadia Code', 'Consolas']),
+      describe(resolved.edZh, ['MiSans']));
   }
 
   function applyFontPreferences() {
@@ -3335,22 +3318,22 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const edEn = saved.edEn || DEFAULT_EDITOR_EN;
     const edZh = saved.edZh || DEFAULT_EDITOR_ZH;
 
-    const resolved = { uiEn, uiZh, pvEn, pvZh, edEn, edZh };
-    injectUnicodeFontFaces(resolved);
+    resolvedFonts = { uiEn, uiZh, pvEn, pvZh, edEn, edZh };
+    injectUnicodeFontFaces(resolvedFonts);
 
     document.documentElement.style.setProperty('--font-ui', buildIsolatedStack('StudioUiLatin', 'StudioUiCJK', uiZh, 'sans-serif'));
     document.documentElement.style.setProperty('--font-preview', buildIsolatedStack('StudioPreviewLatin', 'StudioPreviewCJK', pvZh, 'sans-serif'));
     document.documentElement.style.setProperty('--font-editor', buildIsolatedStack('StudioEditorLatin', 'StudioEditorCJK', edZh, 'monospace'));
 
-    if ($('font-global-en')) $('font-global-en').value = saved.globalEn || '';
-    if ($('font-global-zh')) $('font-global-zh').value = saved.globalZh || '';
-    if ($('font-ui-en')) $('font-ui-en').value = saved.uiEn || '';
-    if ($('font-ui-zh')) $('font-ui-zh').value = saved.uiZh || '';
-    if ($('font-preview-en')) $('font-preview-en').value = saved.pvEn || '';
-    if ($('font-preview-zh')) $('font-preview-zh').value = saved.pvZh || '';
-    if ($('font-editor-en')) $('font-editor-en').value = saved.edEn || '';
-    if ($('font-editor-zh')) $('font-editor-zh').value = saved.edZh || '';
-    updateFontLivePreview(resolved);
+    setFontSelection($('font-global-en'), saved.globalEn);
+    setFontSelection($('font-global-zh'), saved.globalZh);
+    setFontSelection($('font-ui-en'), saved.uiEn);
+    setFontSelection($('font-ui-zh'), saved.uiZh);
+    setFontSelection($('font-preview-en'), saved.pvEn);
+    setFontSelection($('font-preview-zh'), saved.pvZh);
+    setFontSelection($('font-editor-en'), saved.edEn);
+    setFontSelection($('font-editor-zh'), saved.edZh);
+    updateFontLivePreview(resolvedFonts);
     syncAllCustomSelects();
     if (cmEditor) setTimeout(() => cmEditor.refresh(), 30);
   }
@@ -3375,6 +3358,115 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
   function syncAllCustomSelects() {
     customSelectRegistry.forEach((_, sel) => syncCustomSelectLabel(sel));
+  }
+
+  async function showFontMenu(select, trigger) {
+    const menu = document.createElement('div');
+    menu.className = 'floating-menu select-popup font-popup';
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'search-input';
+    search.placeholder = t('font.search');
+    search.setAttribute('aria-label', search.placeholder);
+    const list = document.createElement('div');
+    list.className = 'select-scroll';
+    list.setAttribute('role', 'listbox');
+    list.textContent = t('font.loading');
+    menu.append(search, list);
+    showMenu(menu, trigger, false, 370);
+
+    const catalog = await getFontCatalog();
+    if (!menu.isConnected) return;
+    const recommendations = [];
+    const choices = new Set();
+    for (const opt of select.options) {
+      const [name] = parseFontFamilies(opt.value);
+      const entry = name && fontAliases.get(fontKey(name));
+      if (opt.dataset.systemFont && entry) continue;
+      recommendations.push({ label:opt.textContent, value:opt.value, entry });
+      if (entry) choices.add(entry.family);
+    }
+    const installed = catalog.filter(f => !choices.has(f.family)).map(entry =>
+      ({ label:entry.family, value:`'${entry.family}'`, entry }));
+    const current = select.value;
+    const selectedFamily = fontAliases.get(fontKey(parseFontFamilies(current)[0] || ''));
+    function render() {
+      const query = fontKey(search.value);
+      const fragment = document.createDocumentFragment();
+      const group = (text, items) => {
+        const matches = items.filter(i => !query || i.entry?.search.includes(query) || fontKey(i.label).includes(query));
+        if (!matches.length) return;
+        const title = document.createElement('div');
+        title.className = 'cselect-group-label';
+        title.textContent = text;
+        fragment.append(title);
+        for (const { label, value, entry } of matches) {
+          const button = document.createElement('button');
+          const selected = current === value || (entry && entry === selectedFamily);
+          button.type = 'button';
+          button.className = 'floating-menu-item';
+          button.dataset.font = value;
+          button.setAttribute('role','option');
+          button.setAttribute('aria-selected', String(!!selected));
+          button.classList.toggle('is-selected', !!selected);
+          const caption = document.createElement('span');
+          caption.textContent = label;
+          const alias = entry?.names.find(name => fontKey(name) !== fontKey(label));
+          if (alias) {
+            const subtitle = document.createElement('small');
+            subtitle.textContent = alias;
+            caption.append(subtitle);
+          }
+          button.append(caption);
+          if (!isStackAvailable(value)) {
+            button.disabled = true;
+            button.classList.add('is-unavailable');
+            const badge = document.createElement('span');
+            badge.className = 'font-unavail-tag';
+            badge.textContent = t('font.unavailable');
+            button.append(badge);
+          } else if (selected) button.append('✓');
+          fragment.append(button);
+        }
+      };
+      group(t('font.recommended'), recommendations);
+      group(t('font.installed'), installed);
+      if (!fragment.childElementCount || !catalog.length) {
+        const hint = document.createElement('div');
+        hint.className = 'cselect-group-label';
+        hint.textContent = t(catalog.length ? 'font.noMatch' : 'font.listUnavailable');
+        fragment.append(hint);
+      }
+      list.replaceChildren(fragment);
+      list.scrollTop = 0;
+      if (!query) list.querySelector('.is-selected')?.scrollIntoView({ block:'nearest' });
+    }
+    let timer;
+    search.oninput = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (menu.isConnected) render(); }, 90);
+    };
+    list.onclick = e => {
+      const button = e.target.closest('[data-font]');
+      if (!button || button.disabled) return;
+      setFontSelection(select, button.dataset.font);
+      closeFloatingMenu(true);
+      select.dispatchEvent(new Event('change', { bubbles:true }));
+    };
+    menu.onkeydown = e => {
+      if (e.key === 'Escape') { e.preventDefault(); return; }
+      if (e.key === 'Enter' && e.target === search && !e.isComposing) {
+        clearTimeout(timer);
+        render();
+        return list.querySelector('button:enabled')?.click();
+      }
+      if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      const buttons = [...list.querySelectorAll('button:enabled')];
+      const index = buttons.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
+      (buttons[Math.min(index, buttons.length - 1)] || search).focus();
+    };
+    render();
   }
 
   function enhanceSelectElement(selectEl) {
@@ -3413,33 +3505,32 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       const alreadyOpen = trigger.classList.contains('is-open');
       closeFloatingMenu();
       if (alreadyOpen) return;
-      if (selectEl.closest('.font-pair')) ensureFontAvailabilityDetected();
+      if (selectEl.closest('.font-pair')) return showFontMenu(selectEl, trigger);
 
       trigger.classList.add('is-open');
       const rect = trigger.getBoundingClientRect();
       const menu = document.createElement('div');
       menu.className = 'floating-menu';
       menu.style.minWidth = `${Math.max(rect.width, 130)}px`;
-      menu.style.maxHeight = '280px';
-      menu.style.overflowY = 'auto';
+      menu.classList.add('select-popup');
+      const list = document.createElement('div');
+      list.className = 'select-scroll';
+      menu.append(list);
 
       const appendOption = (opt) => {
-        const unavailable = opt.dataset.unavailable === '1';
         const isSelected = opt.value === selectEl.value;
         const item = document.createElement('button');
         item.type = 'button';
-        item.className = `floating-menu-item${isSelected ? ' is-selected' : ''}${unavailable ? ' is-unavailable' : ''}`;
-        if (unavailable && !isSelected) item.disabled = true;
-        item.innerHTML = `<span>${escapeHtml(opt.textContent)}</span>${unavailable ? `<span class="font-unavail-tag">${escapeHtml(t('font.unavailable'))}</span>` : ''}${isSelected ? '<span>✓</span>' : ''}`;
+        item.className = `floating-menu-item${isSelected ? ' is-selected' : ''}`;
+        item.innerHTML = `<span>${escapeHtml(opt.textContent)}</span>${isSelected ? '<span>✓</span>' : ''}`;
         item.addEventListener('click', () => {
-          if (unavailable && !isSelected) return;
           selectEl.value = opt.value;
           syncCustomSelectLabel(selectEl);
           closeFloatingMenu(true);
           selectEl.dispatchEvent(new Event('input', { bubbles: true }));
           selectEl.dispatchEvent(new Event('change', { bubbles: true }));
         });
-        menu.appendChild(item);
+        list.appendChild(item);
       };
 
       Array.from(selectEl.children).forEach((child) => {
@@ -3447,7 +3538,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
           const grp = document.createElement('div');
           grp.className = 'cselect-group-label';
           grp.textContent = child.label;
-          menu.appendChild(grp);
+          list.appendChild(grp);
           Array.from(child.children).forEach(appendOption);
         } else if (child.tagName === 'OPTION') {
           appendOption(child);
@@ -3459,7 +3550,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         add.className = 'floating-menu-item';
         add.textContent = '+ ' + t('wb.addBranch');
         add.onclick = () => { closeFloatingMenu(); $('new-branch-btn').click(); };
-        menu.append(add);
+        list.append(add);
       }
       showMenu(menu, trigger, false, 280);
     });
@@ -3801,7 +3892,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
   // Chromium 原生滚动条不直接过渡边框，改为在滚动容器上动画插值。
   function initScrollbarHover() {
-    const scrollable = '.page-scroll, .post-list, .preview-pane, .CodeMirror-vscrollbar, .CodeMirror-hscrollbar, .ai-preview-scroll, .ai-chat-stream, .git-files-list, .git-diff-view, .git-detail-files, .build-log, .modal-box, .meta-panel, .component-popover, .floating-menu, .slash-menu, #start-page, #recent-workspaces';
+    const scrollable = '.page-scroll, .post-list, .preview-pane, .CodeMirror-vscrollbar, .CodeMirror-hscrollbar, .ai-preview-scroll, .ai-chat-stream, .git-files-list, .git-diff-view, .git-detail-files, .build-log, .modal-box, .meta-panel, .component-popover, .floating-menu, .select-scroll, .slash-menu, #start-page, #recent-workspaces';
     let active;
     const animations = new WeakMap();
     function animateInset(el, inset) {
@@ -4233,7 +4324,6 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   async function renderSettingsView() {
     if ($('setting-lang') && window.hoshinoI18n) $('setting-lang').value = window.hoshinoI18n.getLang();
     syncThemeIcons();
-    ensureFontAvailabilityDetected();
     applyFontPreferences();
     await Promise.all([renderSettingsWorkspaces(), loadAiEnvStatus(), refreshIdentity()]);
   }

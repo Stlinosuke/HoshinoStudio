@@ -268,3 +268,22 @@ html.dark #confirm-dialog[data-tone=danger] #confirm-accept { background: #ef444
 html.glass-economy[data-material] #confirm-dialog { background: var(--paper); box-shadow: 0 8px 24px #0002; backdrop-filter: none; }
 html.glass-economy #confirm-dialog::backdrop { backdrop-filter: none; }
 @media (prefers-reduced-motion: reduce) { #confirm-dialog[aria-busy=true] #confirm-accept::before { animation: none; } }
+
+/* Clip the glass frame and give its inset child the only scroll bar. */
+html[data-material] .floating-menu.select-popup {
+  overflow: hidden; max-width: calc(100vw - 24px); padding: 12px 9px 12px 12px;
+}
+.floating-menu.select-popup > .select-scroll {
+  flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain;
+  border-radius: 10px; padding-right: 3px;
+}
+.select-scroll .floating-menu-item { overflow-wrap: anywhere; }
+html[data-material] .floating-menu.font-popup { width: 324px; height: 370px; gap: 8px; }
+.font-popup .search-input { flex: none; width: calc(100% - 4px); padding: 8px 12px; }
+.font-popup .select-scroll { scrollbar-gutter: stable; }
+.font-popup .floating-menu-item {
+  min-height: 35px; content-visibility: auto; contain-intrinsic-block-size: auto 35px;
+}
+.font-popup .floating-menu-item small { margin-left: 9px; font-weight: 400; color: var(--studio-muted); }
+.font-popup .floating-menu-item:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; }
+.font-popup .cselect-group-label { padding: 8px 10px 5px; font-size: var(--fs-xs); color: var(--studio-muted); }

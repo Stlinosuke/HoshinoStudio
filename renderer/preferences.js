@@ -1,7 +1,7 @@
 // 可迁移设置采用白名单。工作区、文件路径、凭据和服务地址不进入导出文件。
 const colors = /^#[0-9a-f]{6}$/i;
 const FONT_KEYS = ['globalEn', 'globalZh', 'uiEn', 'uiZh', 'pvEn', 'pvZh', 'edEn', 'edZh'];
-const SAFE_FONT_VAL = /^[A-Za-z0-9\s,'"-]{0,120}$/;
+const SAFE_FONT_VAL = /^[\p{L}\p{M}\p{N} ._&+(),'"-]{0,160}$/u;
 const options = {
   draft: true, updated: true, author: '', category: '', autosave: [0, 3, 10, 30],
   webp: true, quality: 85, naming: ['original', 'date', 'article'],

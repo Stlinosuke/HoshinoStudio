@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
+import { windowChrome } from '../electron/desktop.mjs';
 import { preferences } from '../renderer/preferences.js';
 import { graphRows, parseMessage, summarizeDiff } from '../renderer/publishing.js';
 import { commitChanges, getCommitHistory, getCommitDetails, getDetailedGitStatus, getFileDiff,
@@ -116,4 +117,22 @@ test('clean draft merge produces two parent lanes and can push to a local bare r
   git('remote','add','origin',bare);
   pushChanges(dir, {branch:'main',pushTags:false});
   assert.equal(getCommitHistory(dir,100,'origin/main')[0].fullHash, history[0].fullHash);
+});
+
+test('Windows uses the system frame and native caption controls', () => {
+  for (const dark of [false, true]) {
+    const chrome = windowChrome(dark, 'win32');
+    assert.equal(chrome.frame, true);
+    assert.equal(chrome.titleBarStyle, 'default');
+    assert.equal(chrome.transparent, false);
+    assert.equal(chrome.hasShadow, true);
+    assert.ok(chrome.thickFrame && chrome.minimizable && chrome.maximizable);
+    assert.ok(!chrome.titleBarOverlay && !chrome.backgroundMaterial);
+  }
+  assert.equal(windowChrome(false, 'linux').frame, false);
+});
+
+test('font map preserves localized names and excludes injected CSS', () => {
+  const fontMap = { globalZh: "'华文宋体'", uiEn: "'Segoe UI Variable Display'", edZh: "'思源黑体 (简体)'" };
+  assert.deepEqual(preferences({fontMap:{...fontMap, pvEn:'a; color:red', pvZh:'url(file:///font)'}}).fontMap, fontMap);
 });

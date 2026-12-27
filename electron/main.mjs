@@ -1,5 +1,6 @@
+import { listSystemFonts, windowChrome } from './desktop.mjs';
 import { preferences } from '../renderer/preferences.js';
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -138,44 +139,30 @@ const workspaceManager = {
   },
 };
 
-const useNativeOverlay = process.platform === 'win32';
-
-function getTitleBarOverlay(isDark) {
-  return {
-    color: '#00000000',
-    symbolColor: isDark ? '#f1f3f7' : '#1b2029',
-    height: 47,
-  };
-}
+const nativeTitleBar = process.platform === 'win32';
 
 function emitWindowState() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('window:stateChanged', {
     maximized: mainWindow.isMaximized(),
     alwaysOnTop: mainWindow.isAlwaysOnTop(),
-    nativeTitleBar: useNativeOverlay,
+    nativeTitleBar,
   });
 }
 
 function createWindow(port) {
   const iconPath = path.join(__dirname, 'icon.png');
   const initialDark = configState.preferences?.theme === 'dark';
+  if (nativeTitleBar) nativeTheme.themeSource = initialDark ? 'dark' : 'light';
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1024,
     minHeight: 680,
     show: false,
-    ...(useNativeOverlay
-      ? {
-          titleBarStyle: 'hidden',
-          titleBarOverlay: getTitleBarOverlay(initialDark),
-        }
-      : { frame: false }),
+    ...windowChrome(initialDark),
     title: 'HoshinoStudio Desktop',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
-    backgroundColor: '#00000000',
-    backgroundMaterial: process.platform === 'win32' ? 'acrylic' : undefined,
     autoHideMenuBar: true,
     webPreferences: {
       preload: PRELOAD_PATH,
@@ -211,8 +198,7 @@ function createWindow(port) {
     forceClosing = false;
     mainWindow = null;
   });
-  mainWindow.on('maximize', emitWindowState);
-  mainWindow.on('unmaximize', emitWindowState);
+  for (const event of ['maximize', 'unmaximize', 'restore']) mainWindow.on(event, emitWindowState);
   mainWindow.on('always-on-top-changed', emitWindowState);
 
   mainWindow.loadURL(`http://127.0.0.1:${port}/`);
@@ -261,20 +247,25 @@ ipcMain.handle('window:getState', () => ({
   glass: configState.glass,
   maximized: mainWindow ? mainWindow.isMaximized() : false,
   alwaysOnTop: mainWindow ? mainWindow.isAlwaysOnTop() : false,
-  nativeTitleBar: useNativeOverlay,
+  nativeTitleBar,
 }));
-ipcMain.on('window:setTitleBarTheme', (event, isDark) => {
-  if (!useNativeOverlay || event.senderFrame !== mainWindow?.webContents.mainFrame) return;
-  if (typeof mainWindow?.setTitleBarOverlay === 'function') {
-    try { mainWindow.setTitleBarOverlay(getTitleBarOverlay(Boolean(isDark))); } catch {}
-  }
+ipcMain.handle('fonts:list', event => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame) return [];
+  return listSystemFonts();
 });
-ipcMain.on('window:minimize', () => mainWindow?.minimize());
+ipcMain.on('window:setTitleBarTheme', (event, isDark) => {
+  if (!nativeTitleBar || event.senderFrame !== mainWindow?.webContents.mainFrame) return;
+  const theme = isDark ? 'dark' : 'light';
+  if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
+});
+// Windows 的标题栏、双击与三键完全交由系统处理。
+ipcMain.on('window:minimize', () => {
+  if (!nativeTitleBar) mainWindow?.minimize();
+});
 ipcMain.on('window:maximizeToggle', () => {
-  if (!mainWindow) return;
+  if (nativeTitleBar || !mainWindow) return;
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
   else mainWindow.maximize();
-  emitWindowState();
 });
 ipcMain.on('window:close', () => mainWindow?.close());
 ipcMain.on('window:confirm-close', (event) => {

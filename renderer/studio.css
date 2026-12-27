@@ -162,8 +162,9 @@ html.dark .brand-logo { filter: brightness(1.75) contrast(0.95); }
 .dirty-dot { color: #f97316; font-size: 12px; }
 .top-divider { width: 1px; height: 20px; background: var(--fl-divider); margin: 0 2px; }
 
-/* Windows 11 原生标题栏覆盖模式：为右侧系统最小化/最大化/关闭区预留空间，并隐藏自绘三键 */
-html.native-titlebar .topbar { padding-right: 146px; }
+/* Windows 使用独立系统标题栏，应用工具栏只保留工作区与应用控件。 */
+html.native-titlebar .topbar { -webkit-app-region: no-drag; padding-right: 12px; }
+html.native-titlebar .topbar .brand { display: none; }
 html.native-titlebar :is(#win-min-btn, #win-max-btn, #win-close-btn) { display: none; }
 
 /* 自绘 FlClash 风格悬浮窗口按钮 */
