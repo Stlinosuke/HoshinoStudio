@@ -337,15 +337,38 @@ export function getCommitDiffContext(workspaceDir, maxChars = 4000) {
   return `变更范围：${useStaged ? '已暂存文件' : '工作区未暂存文件'}\n文件列表：\n${summary}\n\n差异片段：\n${diffs.join('\n\n')}`.slice(0, maxChars);
 }
 
+function stripAnsi(text) {
+  return String(text || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r/g, '');
+}
+
 export function runBuildCheck(workspaceDir) {
   const { astroBin } = getWorkspacePaths(workspaceDir);
-  if (!fs.existsSync(astroBin)) return { ok: false, output: '当前工作区未安装 Astro（请先在该目录运行 npm install）' };
+  if (!fs.existsSync(astroBin)) {
+    return {
+      ok: false,
+      summary: '当前工作区未安装 Astro',
+      output: '当前工作区未安装 Astro（请先在该目录运行 npm install）',
+    };
+  }
   const res = spawnSync(process.execPath, [astroBin, 'build'], {
     cwd: workspaceDir,
     encoding: 'utf8',
-    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
+    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1', NO_COLOR: '1', FORCE_COLOR: '0' },
   });
-  return { ok: res.status === 0, output: (res.stdout || '') + (res.stderr || '') };
+  const ok = res.status === 0;
+  const output = stripAnsi((res.stdout || '') + (res.stderr || '')).trim();
+  let summary = '';
+  if (ok) {
+    const m = output.match(/(\d+)\s+page\(s\)\s+built\s+in\s+([^\s\n]+)/i);
+    summary = m ? `${m[1]} page(s) built in ${m[2]}` : '';
+  } else {
+    const errLine = output
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => /error|failed|exception|cannot find|syntaxerror|typeerror/i.test(l));
+    summary = (errLine || output.split('\n').filter(Boolean).slice(-1)[0] || '').slice(0, 140);
+  }
+  return { ok, summary, output };
 }
 
 export function commitChanges(workspaceDir, { message, tag = '', stageAllFiles = false }) {

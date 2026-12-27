@@ -37,9 +37,9 @@
           <img src="/studio/assets/logo.svg" class="brand-logo" alt="HoshinoStudio" />
           <span>HoshinoStudio</span>
         </div>
-        <button id="workspace-pick-btn" class="btn btn-soft" data-tip="管理与切换工作区">
+        <button id="workspace-pick-btn" class="btn btn-soft" data-tip="管理与切换工作区" data-i18n-tip="top.workspaceTip">
           <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
-          <span id="workspace-name">选择工作区</span>
+          <span id="workspace-name" data-i18n="top.workspace">选择工作区</span>
           <svg class="ui-ico" style="width:13px;height:13px;opacity:0.6;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
       </div>
@@ -47,15 +47,15 @@
       <div class="topbar-right">
         <!-- 自绘 FlClash 风格悬浮窗口控制组（主题 / 置顶图钉 / 最小化 / 最大化 / 关闭） -->
         <div class="win-controls">
-          <button id="theme-btn" class="win-btn" data-tip="切换明暗"></button>
-          <button id="win-pin-btn" class="win-btn" data-tip="窗口置顶"></button>
-          <button id="win-min-btn" class="win-btn" data-tip="最小化">
+          <button id="theme-btn" class="win-btn" data-tip="切换明暗" data-i18n-tip="top.themeTip"></button>
+          <button id="win-pin-btn" class="win-btn" data-tip="窗口置顶" data-i18n-tip="top.pinTip"></button>
+          <button id="win-min-btn" class="win-btn" data-tip="最小化" data-i18n-tip="top.minTip">
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
           </button>
-          <button id="win-max-btn" class="win-btn" data-tip="最大化">
+          <button id="win-max-btn" class="win-btn" data-tip="最大化" data-i18n-tip="top.maxTip">
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
           </button>
-          <button id="win-close-btn" class="win-btn win-close" data-tip="关闭">
+          <button id="win-close-btn" class="win-btn win-close" data-tip="关闭" data-i18n-tip="top.closeTip">
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
           </button>
         </div>
@@ -66,7 +66,7 @@
     <div class="shell">
       <div class="rail-slot">
       <nav id="nav-rail" class="rail" aria-label="主导航">
-        <button id="rail-toggle-btn" class="rail-toggle" data-tip="收起">
+        <button id="rail-toggle-btn" class="rail-toggle" data-tip="收起" data-i18n-tip="rail.collapseTip">
           <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
         </button>
 
@@ -117,7 +117,7 @@
         <aside id="sidebar" class="sidebar">
           <div id="list-grip" tabindex="0" role="separator" aria-orientation="vertical" aria-label="调整文章列表宽度" aria-valuemin="200"></div>
           <div class="sidebar-head">
-            <button id="new-post-btn" class="icon-btn" data-tip="新建文章" aria-label="新建文章"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h16M12 4v16"/></svg></button>
+            <button id="new-post-btn" class="icon-btn" data-tip="新建文章" data-i18n-tip="editor.newPost" aria-label="新建文章"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h16M12 4v16"/></svg></button>
             <input id="search-posts" type="search" class="search-input" data-i18n-placeholder="ui.search" placeholder="筛选文章..." />
             <div class="sort-row"><span data-i18n="ui.list">文章列表</span>
               <select id="editor-post-sort" class="sort-select" title="文章排序方式">
@@ -126,7 +126,7 @@
                 <option value="words" data-i18n="sort.wordsDesc">字数最多</option>
                 <option value="section" data-i18n="sort.section">按栏目</option>
               </select>
-              <button id="editor-sort-dir" class="icon-btn sort-dir-btn" title="切换升序 / 降序">↓</button>
+              <button id="editor-sort-dir" class="icon-btn sort-dir-btn" title="切换升序 / 降序" data-i18n-title="sort.toggleDir">↓</button>
             </div>
           </div>
           <div id="post-list" class="post-list"></div>
@@ -134,12 +134,12 @@
 
         <div class="editor-stage">
           <div class="document-header">
-            <button id="article-toggle" class="icon-btn" aria-controls="sidebar" data-tip="文章列表">
+            <button id="article-toggle" class="icon-btn" aria-controls="sidebar" data-tip="文章列表" data-i18n-tip="ui.list">
               <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 6h9l4 4v11H8zM3 17V2h12 M16 6v5h5"/></svg>
             </button>
             <div id="editor-top-controls" class="editor-top-controls">
               <input id="title-input" type="text" class="title-input" data-i18n-placeholder="top.titlePlaceholder" placeholder="输入文章标题..." />
-              <span id="dirty-dot" class="dirty-dot hidden" title="有未保存改动">●</span>
+              <span id="dirty-dot" class="dirty-dot hidden" title="有未保存改动" data-i18n-title="ui.unsaved">●</span>
             </div>
             <select id="article-state" aria-label="文章状态">
               <option value="draft" data-i18n="posts.draft">草稿</option>
@@ -154,37 +154,37 @@
           <section id="meta-panel" class="meta-panel hidden glass-surface">
             <div class="meta-grid">
               <label>
-                <span>所属栏目</span>
+                <span data-i18n="meta.section">所属栏目</span>
                 <select id="meta-section">
-                  <option value="blog">博客</option>
-                  <option value="gaming">游戏</option>
-                  <option value="learning">学习</option>
-                  <option value="dev">开发</option>
+                  <option value="blog" data-i18n="posts.blog">博客</option>
+                  <option value="gaming" data-i18n="posts.gaming">游戏</option>
+                  <option value="learning" data-i18n="posts.learning">学习</option>
+                  <option value="dev" data-i18n="posts.dev">开发</option>
                 </select>
               </label>
               <label>
-                <span>分类</span>
-                <input id="meta-category" type="text" placeholder="例如：开发记录" />
+                <span data-i18n="meta.category">分类</span>
+                <input id="meta-category" type="text" data-i18n-placeholder="meta.categoryPh" placeholder="例如：开发记录" />
               </label>
               <label>
-                <span>标签（逗号分隔）</span>
-                <input id="meta-tags" type="text" placeholder="例如：开发, 前端" />
+                <span data-i18n="meta.tags">标签（逗号分隔）</span>
+                <input id="meta-tags" type="text" data-i18n-placeholder="meta.tagsPh" placeholder="例如：开发, 前端" />
               </label>
               <label>
-                <span>封面图</span>
+                <span data-i18n="meta.cover">封面图</span>
                 <div class="cover-input-row">
                   <select id="meta-cover"></select>
-                  <button id="open-cover-picker" type="button" class="btn btn-soft">选图</button>
+                  <button id="open-cover-picker" type="button" class="btn btn-soft" data-i18n="meta.pickCover">选图</button>
                 </div>
               </label>
               <label class="span-2">
-                <span>简介</span>
-                <input id="meta-description" type="text" placeholder="显示在首页卡片和摘要中" />
+                <span data-i18n="meta.desc">简介</span>
+                <input id="meta-description" type="text" data-i18n-placeholder="meta.descPh" placeholder="显示在首页卡片和摘要中" />
               </label>
               <div class="meta-checks span-2">
-                <label class="check-item"><input id="meta-math" type="checkbox" /> 数学公式</label>
-                <label class="check-item"><input id="meta-sticky" type="checkbox" /> 首页置顶</label>
-                <label class="check-item"><input id="meta-touch-updated" type="checkbox" checked /> 保存刷新日期</label>
+                <label class="check-item"><input id="meta-math" type="checkbox" /> <span data-i18n="meta.math">数学公式</span></label>
+                <label class="check-item"><input id="meta-sticky" type="checkbox" /> <span data-i18n="meta.sticky">首页置顶</span></label>
+                <label class="check-item"><input id="meta-touch-updated" type="checkbox" checked /> <span data-i18n="meta.touchUpdated">保存刷新日期</span></label>
                 <span id="meta-file-info" class="meta-file-info"></span>
               </div>
             </div>
@@ -198,27 +198,27 @@
                 <span id="heading-label" data-i18n="editor.heading">标题</span>
                 <svg width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
               </button>
-              <button class="tb-btn" data-snippet="bold" title="加粗">
+              <button class="tb-btn" data-snippet="bold" title="加粗" data-i18n-title="editor.bold">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 4h8a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z"/></svg>
               </button>
-              <button class="tb-btn" data-inline="italic"><i>I</i></button>
-              <button class="tb-btn" data-inline="strike"><s>S</s></button>
-              <button class="tb-btn" data-inline="underline"><u>U</u></button>
-              <button class="tb-btn" id="block-menu" aria-haspopup="true">
+              <button class="tb-btn" data-inline="italic" data-i18n-title="fmt.italic"><i>I</i></button>
+              <button class="tb-btn" data-inline="strike" data-i18n-title="fmt.strike"><s>S</s></button>
+              <button class="tb-btn" data-inline="underline" data-i18n-title="fmt.underline"><u>U</u></button>
+              <button class="tb-btn" id="block-menu" aria-haspopup="true" data-i18n-title="fmt.block">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13"/></svg>
                 <svg width="13" height="13" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8.5 7 7 7-7"/></svg>
               </button>
-              <button class="tb-btn" data-snippet="code" title="行内代码">
+              <button class="tb-btn" data-snippet="code" title="行内代码" data-i18n-title="editor.inlineCode">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
               </button>
-              <button class="tb-btn" data-snippet="codeblock" title="代码块">
+              <button class="tb-btn" data-snippet="codeblock" title="代码块" data-i18n-title="editor.codeBlock">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l3 3-3 3M13 15h3"/></svg>
               </button>
-              <button class="tb-btn" data-snippet="math-block" title="公式块">
+              <button class="tb-btn" data-snippet="math-block" title="公式块" data-i18n-title="editor.mathBlock">
                 <span style="font-family:Georgia,serif;font-style:italic;font-weight:700;">∑</span>
                 <span data-i18n="editor.math">公式</span>
               </button>
-              <label class="tb-btn" title="插入图片">
+              <label class="tb-btn" title="插入图片" data-i18n-title="editor.insertImage">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                 <span data-i18n="editor.image">插图</span>
                 <input id="image-upload-input" type="file" accept="image/*" hidden />
@@ -236,40 +236,40 @@
 
               <div id="component-popover" class="component-popover hidden glass-surface">
                 <div class="comp-section">
-                  <div class="comp-section-title">基础与标记</div>
+                  <div class="comp-section-title" data-i18n="comp.secBasic">基础与标记</div>
                   <div class="comp-grid">
-                    <button class="comp-item" data-builder="note"><strong>提示框</strong><span>信息、警告或结论</span></button>
-                    <button class="comp-item" data-builder="quot"><strong>引用块</strong><span>居中引言区块</span></button>
-                    <button class="comp-item" data-snippet="mark-yellow"><strong>高亮</strong><span>标记重点文本</span></button>
-                    <button class="comp-item" data-snippet="heimu"><strong>剧透遮罩</strong><span>悬停显示内容</span></button>
-                    <button class="comp-item" data-snippet="badge"><strong>徽章</strong><span>行内小标签</span></button>
-                    <button class="comp-item" data-snippet="kbd"><strong>按键</strong><span>快捷键样式</span></button>
+                    <button class="comp-item" data-builder="note"><strong data-i18n="comp.note">提示框</strong><span data-i18n="comp.noteDesc">信息、警告或结论</span></button>
+                    <button class="comp-item" data-builder="quot"><strong data-i18n="comp.quot">引用块</strong><span data-i18n="comp.quotDesc">居中引言区块</span></button>
+                    <button class="comp-item" data-snippet="mark-yellow"><strong data-i18n="comp.mark">高亮</strong><span data-i18n="comp.markDesc">标记重点文本</span></button>
+                    <button class="comp-item" data-snippet="heimu"><strong data-i18n="comp.heimu">剧透遮罩</strong><span data-i18n="comp.heimuDesc">悬停显示内容</span></button>
+                    <button class="comp-item" data-snippet="badge"><strong data-i18n="comp.badge">徽章</strong><span data-i18n="comp.badgeDesc">行内小标签</span></button>
+                    <button class="comp-item" data-snippet="kbd"><strong data-i18n="comp.kbd">按键</strong><span data-i18n="comp.kbdDesc">快捷键样式</span></button>
                   </div>
                 </div>
                 <div class="comp-section">
-                  <div class="comp-section-title">布局与卡片</div>
+                  <div class="comp-section-title" data-i18n="comp.secLayout">布局与卡片</div>
                   <div class="comp-grid">
-                    <button class="comp-item" data-builder="link-card"><strong>外链卡片</strong><span>带标题与链接</span></button>
-                    <button class="comp-item" data-builder="fold"><strong>折叠块</strong><span>可展开详情</span></button>
-                    <button class="comp-item" data-snippet="timeline"><strong>时间轴</strong><span>节点记录</span></button>
-                    <button class="comp-item" data-snippet="tabs"><strong>标签页</strong><span>多栏切换</span></button>
-                    <button class="comp-item" data-snippet="gallery"><strong>画廊</strong><span>双列图片网格</span></button>
-                    <button class="comp-item" data-builder="compare"><strong>双栏对比</strong><span>并排对照</span></button>
+                    <button class="comp-item" data-builder="link-card"><strong data-i18n="comp.linkCard">外链卡片</strong><span data-i18n="comp.linkCardDesc">带标题与链接</span></button>
+                    <button class="comp-item" data-builder="fold"><strong data-i18n="comp.fold">折叠块</strong><span data-i18n="comp.foldDesc">可展开详情</span></button>
+                    <button class="comp-item" data-snippet="timeline"><strong data-i18n="comp.timeline">时间轴</strong><span data-i18n="comp.timelineDesc">节点记录</span></button>
+                    <button class="comp-item" data-snippet="tabs"><strong data-i18n="comp.tabs">标签页</strong><span data-i18n="comp.tabsDesc">多栏切换</span></button>
+                    <button class="comp-item" data-snippet="gallery"><strong data-i18n="comp.gallery">画廊</strong><span data-i18n="comp.galleryDesc">双列图片网格</span></button>
+                    <button class="comp-item" data-builder="compare"><strong data-i18n="comp.compare">双栏对比</strong><span data-i18n="comp.compareDesc">并排对照</span></button>
                   </div>
                 </div>
                 <div class="comp-section">
-                  <div class="comp-section-title">扩展组件</div>
+                  <div class="comp-section-title" data-i18n="comp.secExtra">扩展组件</div>
                   <div class="comp-grid">
-                    <button class="comp-item" data-builder="okr"><strong>进度卡片</strong><span>目标与进度条</span></button>
-                    <button class="comp-item" data-builder="game-card"><strong>评分卡片</strong><span>封面与短评</span></button>
-                    <button class="comp-item" data-snippet="button"><strong>按钮</strong><span>外链跳转按钮</span></button>
-                    <button class="comp-item" data-snippet="math-inline"><strong>行内公式</strong><span>数学表达式</span></button>
+                    <button class="comp-item" data-builder="okr"><strong data-i18n="comp.okr">进度卡片</strong><span data-i18n="comp.okrDesc">目标与进度条</span></button>
+                    <button class="comp-item" data-builder="game-card"><strong data-i18n="comp.gameCard">评分卡片</strong><span data-i18n="comp.gameCardDesc">封面与短评</span></button>
+                    <button class="comp-item" data-snippet="button"><strong data-i18n="comp.button">按钮</strong><span data-i18n="comp.buttonDesc">外链跳转按钮</span></button>
+                    <button class="comp-item" data-snippet="math-inline"><strong data-i18n="comp.inlineMath">行内公式</strong><span data-i18n="comp.inlineMathDesc">数学表达式</span></button>
                   </div>
                 </div>
               </div>
             </div>
 
-            <button id="preview-mode-btn" class="icon-btn" data-tip="切换预览宽度"></button>
+            <button id="preview-mode-btn" class="icon-btn" data-tip="切换预览宽度" data-i18n-tip="editor.previewWidthTip"></button>
 
             <div class="mode-switch" id="editor-mode-switch" role="group" aria-label="视图模式">
               <button type="button" class="mode-btn" data-editor-mode="code" data-i18n="editor.modeCode">代码</button>
@@ -287,7 +287,7 @@
             </main>
 
             <!-- 淡灰细竖线 + 拉长扁六边形 <> 拖动抓手 -->
-            <div id="editor-resizer" class="split-resizer" title="左右拖动调整宽度">
+            <div id="editor-resizer" class="split-resizer" title="左右拖动调整宽度" data-i18n-title="editor.resizerTip">
               <div class="resizer-hex" aria-hidden="true">
                 <svg viewBox="0 0 18 46" fill="none">
                   <polygon points="9,1 17,9 17,37 9,45 1,37 1,9" class="resizer-hex-bg" stroke-width="1.2" />
@@ -338,11 +338,11 @@
               <button id="ai-quote-clear" type="button" class="icon-btn" style="width:22px;height:22px;font-size:11px;">✕</button>
             </div>
             <div class="ai-quick-bar">
-              <button type="button" class="ai-chip" data-ai-action="polish">润色</button>
-              <button type="button" class="ai-chip" data-ai-action="expand">扩写</button>
-              <button type="button" class="ai-chip" data-ai-action="meta">生成简介与标签</button>
-              <button type="button" class="ai-chip" data-ai-action="style">转为组件样式</button>
-              <button type="button" class="ai-chip" data-ai-action="latex">转为公式</button>
+              <button type="button" class="ai-chip" data-ai-action="polish" data-i18n="ai.chipPolish">润色</button>
+              <button type="button" class="ai-chip" data-ai-action="expand" data-i18n="ai.chipExpand">扩写</button>
+              <button type="button" class="ai-chip" data-ai-action="meta" data-i18n="ai.chipMeta">生成简介与标签</button>
+              <button type="button" class="ai-chip" data-ai-action="style" data-i18n="ai.chipStyle">转为组件样式</button>
+              <button type="button" class="ai-chip" data-ai-action="latex" data-i18n="ai.chipLatex">转为公式</button>
             </div>
             <div class="ai-composer">
               <textarea id="ai-prompt" rows="2" data-i18n-placeholder="ai.placeholder" placeholder="输入写作需求或提问，Ctrl+Enter 发送..."></textarea>
@@ -371,7 +371,7 @@
                 <svg class="page-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
                 <span data-i18n="posts.title">文章总览</span>
               </h2>
-              <p id="posts-summary" class="muted">加载中...</p>
+              <p id="posts-summary" class="muted" data-i18n="posts.loading">加载中...</p>
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
               <button id="dash-new-post-btn" class="btn btn-primary">+ <span data-i18n="editor.newPost">新建文章</span></button>
@@ -398,7 +398,7 @@
                 <option value="words" data-i18n="sort.wordsDesc">字数最多</option>
                 <option value="section" data-i18n="sort.section">按栏目</option>
               </select>
-              <button id="dash-sort-dir" class="icon-btn" title="切换升序 / 降序">↓</button>
+              <button id="dash-sort-dir" class="icon-btn" title="切换升序 / 降序" data-i18n-title="sort.toggleDir">↓</button>
             </div>
           </div>
           <div id="dash-posts-grid" class="dash-posts-grid"></div>
@@ -414,7 +414,7 @@
                 <svg class="page-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>
                 <span data-i18n="media.title">图库中心</span>
               </h2>
-              <p id="media-summary" class="muted">管理本地图片与文章引用关系</p>
+              <p id="media-summary" class="muted" data-i18n="media.subtitle">管理本地图片与文章引用关系</p>
             </div>
             <label class="btn btn-primary" style="cursor:pointer;">
               <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -435,15 +435,15 @@
                 <svg class="page-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                 <span data-i18n="friends.title">友链管理</span>
               </h2>
-              <p class="muted">管理博客友情链接数据</p>
+              <p class="muted" data-i18n="friends.subtitle">管理博客友情链接数据</p>
             </div>
           </div>
           <form id="friend-form" class="card friend-form">
-            <input id="f-name" type="text" placeholder="站点名称 *" required />
-            <input id="f-url" type="url" placeholder="站点链接 *" required />
-            <input id="f-avatar" type="text" placeholder="头像链接（可选）" />
-            <input id="f-tag" type="text" placeholder="标签" />
-            <input id="f-desc" type="text" placeholder="简介" class="span-2" />
+            <input id="f-name" type="text" data-i18n-placeholder="friends.namePh" placeholder="站点名称 *" required />
+            <input id="f-url" type="url" data-i18n-placeholder="friends.urlPh" placeholder="站点链接 *" required />
+            <input id="f-avatar" type="text" data-i18n-placeholder="friends.avatarPh" placeholder="头像链接（可选）" />
+            <input id="f-tag" type="text" data-i18n-placeholder="friends.tagPh" placeholder="标签" />
+            <input id="f-desc" type="text" data-i18n-placeholder="friends.descPh" placeholder="简介" class="span-2" />
             <button type="submit" class="btn btn-primary" data-i18n="friends.add">添加友链</button>
           </form>
           <div id="friends-grid" class="friends-grid"></div>
@@ -497,8 +497,6 @@
             </div>
           </div>
 
-          <pre id="build-log" class="build-log hidden"></pre>
-
           <div class="git-review-grid">
             <div class="card git-files-card">
               <div class="card-head">
@@ -508,11 +506,11 @@
               <div id="git-files-list" class="git-files-list"></div>
               <div class="commit-box">
                 <div class="commit-row">
-                  <input id="commit-msg-input" type="text" placeholder="输入提交说明..." />
+                  <input id="commit-msg-input" type="text" data-i18n-placeholder="publish.commitMsgPh" placeholder="输入提交说明..." />
                   <button id="ai-commit-btn" class="btn btn-soft" data-i18n="publish.aiSummary">AI 总结</button>
                 </div>
                 <div class="commit-row">
-                  <input id="commit-tag-input" type="text" placeholder="可选版本标签" />
+                  <input id="commit-tag-input" type="text" data-i18n-placeholder="publish.commitTagPh" placeholder="可选版本标签" />
                   <button id="do-commit-btn" class="btn btn-soft" data-i18n="publish.commit">提交</button>
                   <button id="do-push-btn" class="btn btn-primary" data-i18n="publish.push">推送</button>
                 </div>
@@ -521,10 +519,10 @@
 
             <div class="card git-diff-card">
               <div class="card-head">
-                <strong id="diff-title">文件差异审阅</strong>
+                <strong id="diff-title" data-i18n="publish.diffTitle">文件差异审阅</strong>
               </div>
               <div id="git-diff-view" class="git-diff-view is-empty">
-                <div class="muted" style="padding:20px;text-align:center;">点击左侧文件查看逐行差异</div>
+                <div class="muted" style="padding:20px;text-align:center;" data-i18n="ui.diff">点击左侧文件查看逐行差异</div>
               </div>
             </div>
           </div>
@@ -534,7 +532,7 @@
               <div class="git-history-head-left">
                 <strong data-i18n="publish.timeline">提交历史</strong>
                 <div class="mode-switch git-history-switch" id="git-history-scope" role="group" aria-label="提交历史视角">
-                  <button type="button" class="mode-btn is-active" data-history-scope="local" data-i18n="publish.localHistory">本地</button>
+                  <button type="button" class="mode-btn is-active" data-history-scope="local" id="git-local-history-btn" data-i18n="publish.localHistory">本地</button>
                   <button type="button" class="mode-btn" data-history-scope="remote" id="git-remote-history-btn" data-i18n="publish.remoteHistory">远程</button>
                 </div>
               </div>
@@ -545,29 +543,29 @@
 
           <div class="deploy-grid">
             <div class="card">
-              <div class="card-head"><strong>远程仓库列表</strong></div>
+              <div class="card-head"><strong data-i18n="publish.remotesCard">远程仓库列表</strong></div>
               <div id="remotes-list" class="remotes-list"></div>
               <form id="remote-form" class="remote-form">
-                <input id="r-name" type="text" placeholder="名称" value="origin" required />
-                <input id="r-url" type="text" placeholder="仓库地址" required />
-                <button type="submit" class="btn btn-soft">保存</button>
+                <input id="r-name" type="text" data-i18n-placeholder="publish.remoteNamePh" placeholder="名称" value="origin" required />
+                <input id="r-url" type="text" data-i18n-placeholder="publish.remoteUrlPh" placeholder="仓库地址" required />
+                <button type="submit" class="btn btn-soft" data-i18n="common.save">保存</button>
               </form>
             </div>
 
             <div class="card">
-              <div class="card-head"><strong>自动化部署</strong></div>
+              <div class="card-head"><strong data-i18n="publish.autoDeploy">自动化部署</strong></div>
               <div class="deploy-switches">
                 <label class="switch-row">
-                  <span>启用 Vercel 配置</span>
+                  <span data-i18n="publish.enableVercel">启用 Vercel 配置</span>
                   <input id="toggle-vercel-json" type="checkbox" />
                 </label>
                 <label class="switch-row">
-                  <span>启用 GitHub Pages 工作流</span>
+                  <span data-i18n="publish.enableGhPages">启用 GitHub Pages 工作流</span>
                   <input id="toggle-gh-workflow" type="checkbox" />
                 </label>
               </div>
               <div class="deploy-links">
-                <a id="vercel-import-link" href="https://vercel.com/new" target="_blank" rel="noopener noreferrer" class="btn btn-soft">前往 Vercel 导入 ↗</a>
+                <a id="vercel-import-link" href="https://vercel.com/new" target="_blank" rel="noopener noreferrer" class="btn btn-soft" data-i18n="publish.openVercel">前往 Vercel 导入 ↗</a>
               </div>
             </div>
           </div>
@@ -592,8 +590,8 @@
             <div id="settings-ws-list" class="ws-list"></div>
             <div class="settings-row">
               <div class="settings-row-info">
-                <strong>添加本地博客工作区</strong>
-                <span class="muted">支持多站点无缝切换，移除仅清理记录不会删除本地文件</span>
+                <strong data-i18n="settings.addWsTitle">添加本地博客工作区</strong>
+                <span class="muted" data-i18n="settings.addWsDesc">支持多站点无缝切换，移除仅清理记录不会删除本地文件</span>
               </div>
               <button id="settings-add-ws-btn" class="btn btn-primary" data-i18n="settings.addWorkspace">添加工作区</button>
             </div>
@@ -633,7 +631,7 @@
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.language">界面语言</strong>
-                <span class="muted">即时切换应用内界面文字</span>
+                <span class="muted" data-i18n="settings.languageDesc">即时切换应用内界面文字</span>
               </div>
               <select id="setting-lang" class="branch-select" style="min-width:140px;">
                 <option value="zh-CN">简体中文</option>
@@ -645,11 +643,11 @@
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.themeMode">颜色模式</strong>
-                <span class="muted">浅色柔灰或深色护眼</span>
+                <span class="muted" data-i18n="settings.themeModeDesc">浅色柔灰或深色护眼</span>
               </div>
               <div style="display:flex;align-items:center;gap:10px;">
-                <label class="fl-toggle-label" title="深色模式下启用纯黑背景">
-                  <span>纯黑</span>
+                <label class="fl-toggle-label" title="深色模式下启用纯黑背景" data-i18n-title="settings.pureBlackTip">
+                  <span data-i18n="settings.pureBlack">纯黑</span>
                   <input id="setting-pure-black" type="checkbox" class="fl-switch" />
                 </label>
                 <div class="mode-switch">
@@ -661,21 +659,21 @@
 
             <div class="settings-row">
               <div class="settings-row-info">
-                <strong>色彩风格</strong>
+                <strong data-i18n="settings.colorStyle">色彩风格</strong>
                 <span class="muted" data-i18n="settings.colorHelp">调整主题色在界面中的着色程度</span>
               </div>
               <div class="mode-switch">
-                <button type="button" class="mode-btn" data-color-style="vivid">鲜明</button>
-                <button type="button" class="mode-btn" data-color-style="tinted">微染</button>
-                <button type="button" class="mode-btn" data-color-style="soft">柔和</button>
-                <button type="button" class="mode-btn" data-color-style="monochrome">单色</button>
+                <button type="button" class="mode-btn" data-color-style="vivid" data-i18n="settings.styleVivid">鲜明</button>
+                <button type="button" class="mode-btn" data-color-style="tinted" data-i18n="settings.styleTinted">微染</button>
+                <button type="button" class="mode-btn" data-color-style="soft" data-i18n="settings.styleSoft">柔和</button>
+                <button type="button" class="mode-btn" data-color-style="monochrome" data-i18n="settings.styleMono">单色</button>
               </div>
             </div>
 
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.accent">主题强调色</strong>
-                <span class="muted">决定按钮、指示条与全局表面色调倾向</span>
+                <span class="muted" data-i18n="settings.accentDesc">决定按钮、指示条与全局表面色调倾向</span>
               </div>
               <div class="accent-swatches" id="accent-swatches">
                 <button type="button" class="swatch-btn" data-accent="#3b82f6" style="--sw:#3b82f6;" title="晴空蓝"></button>
@@ -735,8 +733,8 @@
 
             <div id="setting-bg-opacity-row" class="settings-row hidden">
               <div class="settings-row-info">
-                <strong>背景通透度</strong>
-                <span class="muted">调整背景图片的可见度，正文底板保持高不透明度</span>
+                <strong data-i18n="settings.bgOpacity">背景通透度</strong>
+                <span class="muted" data-i18n="settings.bgOpacityDesc">调整背景图片的可见度，正文底板保持高不透明度</span>
               </div>
               <div class="scale-control" style="min-width:220px;">
                 <input id="setting-bg-opacity" type="range" min="20" max="90" step="5" value="75" class="scale-slider" />
@@ -756,7 +754,7 @@
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <span id="font-scale-badge" class="scale-badge">100%</span>
-                  <button id="font-scale-reset" type="button" class="btn btn-soft hidden" style="padding:3px 9px;font-size:11px;">重置</button>
+                  <button id="font-scale-reset" type="button" class="btn btn-soft hidden" style="padding:3px 9px;font-size:11px;" data-i18n="settings.reset">重置</button>
                 </div>
               </div>
               <div class="scale-control scale-control-full">
@@ -773,12 +771,12 @@
 
             <div class="settings-row">
               <div class="settings-row-info">
-                <strong>全局字体</strong>
-                <span class="muted">默认应用于全站界面与正文，可在下方高级设置中分别微调</span>
+                <strong data-i18n="settings.globalFont">全局字体</strong>
+                <span class="muted" data-i18n="settings.globalFontDesc">默认应用于全站界面与正文，可在下方高级设置中分别微调</span>
               </div>
               <div class="font-pair">
                 <select id="font-global-en" class="branch-select" title="全局英文字体">
-                  <option value="">默认</option>
+                  <option value="" data-i18n="settings.fontDefault">默认</option>
                   <option value="'Google Sans', 'Segoe UI'">Google Sans</option>
                   <option value="'Inter', 'Segoe UI'">Inter</option>
                   <option value="'Segoe UI'">Segoe UI</option>
@@ -789,34 +787,34 @@
                   <option value="'Times New Roman', serif">Times New Roman</option>
                 </select>
                 <select id="font-global-zh" class="branch-select" title="全局中文字体">
-                  <option value="">默认 (苹方)</option>
-                  <option value="'PingFang SC', 'Hiragino Sans GB'">苹方</option>
+                  <option value="" data-i18n="settings.fontDefault">默认</option>
+                  <option value="'PingFang SC', 'Hiragino Sans GB'">PingFang SC / 苹方</option>
                   <option value="'MiSans'">MiSans</option>
-                  <option value="'Microsoft YaHei UI'">微软雅黑</option>
-                  <option value="'Noto Sans SC'">思源黑体</option>
-                  <option value="'LXGW WenKai', 'LXGW WenKai Screen'">霞鹜文楷</option>
-                  <option value="'KaiTi', 'STKaiti'">楷体</option>
-                  <option value="'SimSun', 'Songti SC'">宋体</option>
-                  <option value="'FangSong', 'STFangsong'">仿宋</option>
-                  <option value="'SimHei', 'Heiti SC'">黑体</option>
+                  <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
+                  <option value="'Noto Sans SC'">Noto Sans SC</option>
+                  <option value="'LXGW WenKai', 'LXGW WenKai Screen'">LXGW WenKai</option>
+                  <option value="'KaiTi', 'STKaiti'">KaiTi</option>
+                  <option value="'SimSun', 'Songti SC'">SimSun</option>
+                  <option value="'FangSong', 'STFangsong'">FangSong</option>
+                  <option value="'SimHei', 'Heiti SC'">SimHei</option>
                 </select>
               </div>
             </div>
 
             <details class="settings-advanced" id="font-advanced-details">
               <summary class="settings-advanced-summary">
-                <span>高级字体设置（按区域独立覆盖）</span>
+                <span data-i18n="settings.advancedFonts">高级字体设置（按区域独立覆盖）</span>
                 <svg class="ui-ico adv-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
               </summary>
               <div class="settings-advanced-body">
                 <div class="settings-row">
                   <div class="settings-row-info">
                     <strong data-i18n="settings.uiFont">界面字体</strong>
-                    <span class="muted">导航栏、按钮与面板文字</span>
+                    <span class="muted" data-i18n="settings.uiFontDesc">导航栏、按钮与面板文字</span>
                   </div>
                   <div class="font-pair">
                     <select id="font-ui-en" class="branch-select">
-                      <option value="">跟随全局</option>
+                      <option value="" data-i18n="settings.fontFollowGlobal">跟随全局</option>
                       <option value="'Google Sans', 'Segoe UI'">Google Sans</option>
                       <option value="'Inter', 'Segoe UI'">Inter</option>
                       <option value="'Segoe UI'">Segoe UI</option>
@@ -824,11 +822,11 @@
                       <option value="'Roboto'">Roboto</option>
                     </select>
                     <select id="font-ui-zh" class="branch-select">
-                      <option value="">跟随全局</option>
+                      <option value="" data-i18n="settings.fontFollowGlobal">跟随全局</option>
                       <option value="'MiSans'">MiSans</option>
-                      <option value="'Microsoft YaHei UI'">微软雅黑</option>
-                      <option value="'PingFang SC', 'Noto Sans SC'">思源黑体 / 苹方</option>
-                      <option value="'LXGW WenKai', 'LXGW WenKai Screen'">霞鹜文楷</option>
+                      <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
+                      <option value="'PingFang SC', 'Noto Sans SC'">PingFang / Noto Sans</option>
+                      <option value="'LXGW WenKai', 'LXGW WenKai Screen'">LXGW WenKai</option>
                     </select>
                   </div>
                 </div>
@@ -836,23 +834,23 @@
                 <div class="settings-row">
                   <div class="settings-row-info">
                     <strong data-i18n="settings.previewFont">预览字体</strong>
-                    <span class="muted">写作台与 AI 对话中的文章预览</span>
+                    <span class="muted" data-i18n="settings.previewFontDesc">写作台与 AI 对话中的文章预览</span>
                   </div>
                   <div class="font-pair">
                     <select id="font-preview-en" class="branch-select">
-                      <option value="">跟随全局</option>
+                      <option value="" data-i18n="settings.fontFollowGlobal">跟随全局</option>
                       <option value="'Google Sans', 'Segoe UI'">Google Sans</option>
                       <option value="'Georgia', serif">Georgia</option>
                       <option value="'Inter', 'Segoe UI'">Inter</option>
                       <option value="'Times New Roman', serif">Times New Roman</option>
                     </select>
                     <select id="font-preview-zh" class="branch-select">
-                      <option value="">跟随全局</option>
+                      <option value="" data-i18n="settings.fontFollowGlobal">跟随全局</option>
                       <option value="'MiSans'">MiSans</option>
-                      <option value="'Microsoft YaHei UI'">微软雅黑</option>
-                      <option value="'LXGW WenKai', 'LXGW WenKai Screen'">霞鹜文楷</option>
-                      <option value="'KaiTi', 'STKaiti'">楷体</option>
-                      <option value="'SimSun', 'Songti SC'">宋体</option>
+                      <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
+                      <option value="'LXGW WenKai', 'LXGW WenKai Screen'">LXGW WenKai</option>
+                      <option value="'KaiTi', 'STKaiti'">KaiTi</option>
+                      <option value="'SimSun', 'Songti SC'">SimSun</option>
                     </select>
                   </div>
                 </div>
@@ -860,11 +858,11 @@
                 <div class="settings-row">
                   <div class="settings-row-info">
                     <strong data-i18n="settings.editorFont">编辑器字体（等宽）</strong>
-                    <span class="muted">写作代码区专用等宽字体</span>
+                    <span class="muted" data-i18n="settings.editorFontDesc">写作代码区专用等宽字体</span>
                   </div>
                   <div class="font-pair">
                     <select id="font-editor-en" class="branch-select">
-                      <option value="">默认等宽</option>
+                      <option value="" data-i18n="settings.fontDefaultMono">默认等宽</option>
                       <option value="'JetBrains Mono'">JetBrains Mono</option>
                       <option value="'Cascadia Code'">Cascadia Code</option>
                       <option value="'Consolas'">Consolas</option>
@@ -873,11 +871,11 @@
                       <option value="'Menlo', 'Monaco'">Menlo / Monaco</option>
                     </select>
                     <select id="font-editor-zh" class="branch-select">
-                      <option value="">默认 (MiSans)</option>
+                      <option value="" data-i18n="settings.fontDefault">默认</option>
                       <option value="'MiSans'">MiSans</option>
-                      <option value="'Microsoft YaHei UI'">微软雅黑</option>
-                      <option value="'Sarasa Mono SC'">更纱黑体等宽</option>
-                      <option value="'LXGW WenKai Mono'">霞鹜文楷等宽</option>
+                      <option value="'Microsoft YaHei UI'">Microsoft YaHei</option>
+                      <option value="'Sarasa Mono SC'">Sarasa Mono SC</option>
+                      <option value="'LXGW WenKai Mono'">LXGW WenKai Mono</option>
                     </select>
                   </div>
                 </div>
@@ -890,8 +888,8 @@
           <div class="settings-group">
             <div class="settings-row">
               <div class="settings-row-info">
-                <strong>管理器密钥状态 (.env.local)</strong>
-                <span id="ai-key-status" class="muted" role="status">正在检测管理器目录 .env.local...</span>
+                <strong data-i18n="settings.keyStatusTitle">管理器密钥状态 (.env.local)</strong>
+                <span id="ai-key-status" class="muted" role="status" data-i18n="settings.reading">正在读取配置…</span>
               </div>
               <div class="env-actions">
                 <button id="reload-env" class="btn btn-soft">
@@ -905,39 +903,39 @@
 
             <div class="settings-row">
               <div class="settings-row-info">
-                <strong>模型服务商</strong>
-                <span class="muted">支持 DeepSeek、本地 Ollama 及任意 OpenAI 兼容接口</span>
+                <strong data-i18n="settings.provider">模型服务商</strong>
+                <span class="muted" data-i18n="settings.providerDesc">支持 DeepSeek、本地 Ollama 及任意 OpenAI 兼容接口</span>
               </div>
               <select id="ai-provider" class="branch-select" style="min-width:180px;">
                 <option value="deepseek">DeepSeek</option>
-                <option value="ollama">本地 Ollama</option>
-                <option value="custom">自定义兼容接口</option>
+                <option value="ollama" data-i18n="settings.providerOllama">本地 Ollama</option>
+                <option value="custom" data-i18n="settings.providerCustom">自定义兼容接口</option>
               </select>
             </div>
 
             <div class="settings-row">
               <div class="settings-row-info">
-                <strong>接口地址 (Base URL)</strong>
+                <strong data-i18n="settings.baseUrl">接口地址 (Base URL)</strong>
               </div>
               <input id="ai-base-url" type="text" class="setting-input" value="https://api.deepseek.com/v1" />
             </div>
 
             <div class="settings-row">
               <div class="settings-row-info">
-                <strong>可用模型列表</strong>
-                <span class="muted" id="ai-models-status">将自动从 DeepSeek / API 接口读取真实可用模型（可手动补充）</span>
+                <strong data-i18n="settings.modelsTitle">可用模型列表</strong>
+                <span class="muted" id="ai-models-status" data-i18n="settings.modelsDesc">将自动从 DeepSeek / API 接口读取真实可用模型（可手动补充）</span>
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
                 <input id="ai-models-list" type="text" class="setting-input" value="deepseek-chat, deepseek-reasoner" />
-                <button id="ai-refresh-models-btn" type="button" class="btn btn-soft">自动读取</button>
-                <button id="ollama-detect-btn" type="button" class="btn btn-soft hidden">检测</button>
+                <button id="ai-refresh-models-btn" type="button" class="btn btn-soft" data-i18n="settings.autoRead">自动读取</button>
+                <button id="ollama-detect-btn" type="button" class="btn btn-soft hidden" data-i18n="settings.detect">检测</button>
               </div>
             </div>
 
             <div id="ollama-status-row" class="settings-row hidden">
               <div class="settings-row-info">
-                <strong>本地 Ollama 状态</strong>
-                <span id="ollama-status" class="muted">未检测</span>
+                <strong data-i18n="settings.ollamaStatusTitle">本地 Ollama 状态</strong>
+                <span id="ollama-status" class="muted">-</span>
               </div>
             </div>
           </div>
@@ -983,7 +981,7 @@
     <div id="cover-modal" class="modal hidden">
       <div class="modal-box glass-surface">
         <div class="card-head">
-          <strong>选择封面图</strong>
+          <strong data-i18n="meta.coverModalTitle">选择封面图</strong>
           <button id="close-cover-modal" class="icon-btn">✕</button>
         </div>
         <div id="cover-picker-grid" class="cover-picker-grid"></div>
@@ -1021,12 +1019,12 @@
     <div id="card-modal" class="modal hidden">
       <form id="card-builder-form" class="modal-box glass-surface" style="max-width:520px;">
         <div class="card-head">
-          <strong id="card-modal-title">编辑组件</strong>
+          <strong id="card-modal-title" data-i18n="comp.editTitle">编辑组件</strong>
           <button id="close-card-modal" type="button" class="icon-btn">✕</button>
         </div>
         <div id="card-builder-fields" class="card-builder-fields"></div>
         <div class="modal-footer-row">
-          <button id="delete-card-modal" type="button" class="btn btn-danger hidden">删除组件</button>
+          <button id="delete-card-modal" type="button" class="btn btn-danger hidden" data-i18n="comp.deleteBtn">删除组件</button>
           <div style="display:flex;gap:8px;margin-left:auto;">
             <button id="cancel-card-modal" type="button" class="btn btn-soft" data-i18n="common.cancel">取消</button>
             <button type="submit" class="btn btn-primary" id="card-modal-submit" data-i18n="common.confirm">确认</button>
@@ -1045,22 +1043,46 @@
       <button type="button" class="sb-btn" data-sel-fmt="underline"><u>U</u></button>
       <button type="button" class="sb-btn" data-sel-fmt="strike"><s>S</s></button>
       <button type="button" class="sb-btn" data-sel-fmt="code">&lt;/&gt;</button>
-      <button type="button" class="sb-btn" data-sel-fmt="mark">高亮</button>
-      <button type="button" class="sb-btn" data-sel-fmt="heimu">遮罩</button>
+      <button type="button" class="sb-btn" data-sel-fmt="mark" data-i18n="sel.mark">高亮</button>
+      <button type="button" class="sb-btn" data-sel-fmt="heimu" data-i18n="sel.heimu">遮罩</button>
       <span class="sb-sep"></span>
-      <button type="button" class="sb-btn sb-ai" data-sel-ai="polish">润色</button>
-      <button type="button" class="sb-btn sb-ai" data-sel-ai="expand">扩写</button>
-      <button type="button" class="sb-btn sb-ai" data-sel-ai="ask">问AI</button>
+      <button type="button" class="sb-btn sb-ai" data-sel-ai="polish" data-i18n="sel.polish">润色</button>
+      <button type="button" class="sb-btn sb-ai" data-sel-ai="expand" data-i18n="sel.expand">扩写</button>
+      <button type="button" class="sb-btn sb-ai" data-sel-ai="ask" data-i18n="sel.askAi">问AI</button>
     </div>
 
+    <!-- 右上角状态通知堆叠栈（支持点击展开详情） -->
+    <div id="notify-stack" class="notify-stack" aria-live="polite"></div>
 
     <footer class="statusbar" role="status" hidden>
       <span id="status-msg"></span>
     </footer>
 
+    <!-- 通知详情模态框（带全局灰色遮罩） -->
+    <dialog id="notify-detail-dialog" class="glass-surface notify-detail-dialog">
+      <div class="notify-detail-head">
+        <span id="notify-detail-icon" class="dialog-icon" aria-hidden="true"></span>
+        <div class="notify-detail-title-wrap">
+          <h3 id="notify-detail-title"></h3>
+          <span id="notify-detail-time" class="muted"></span>
+        </div>
+        <button id="notify-detail-x" type="button" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <p id="notify-detail-body" class="notify-detail-body"></p>
+      <pre id="notify-detail-log" class="notify-detail-log hidden"></pre>
+      <div class="notify-detail-actions">
+        <button id="notify-detail-copy" type="button" class="btn btn-soft" data-i18n="notify.copyDetail">复制详情</button>
+        <button id="notify-detail-logdir" type="button" class="btn btn-soft hidden" data-i18n="notify.openLogDir">打开日志目录</button>
+        <button id="notify-detail-close" type="button" class="btn btn-primary" data-i18n="notify.close">关闭</button>
+      </div>
+    </dialog>
+
     <dialog id="text-dialog" class="glass-surface">
       <form method="dialog">
-        <label for="dialog-value" id="dialog-label"></label>
+        <div class="dialog-header-row">
+          <span id="dialog-icon" class="dialog-icon hidden" aria-hidden="true"></span>
+          <label for="dialog-value" id="dialog-label"></label>
+        </div>
         <input id="dialog-value" type="text" class="search-input" autocomplete="off" autofocus>
         <div class="dialog-actions"><button type="button" id="dialog-cancel" class="btn btn-soft" data-i18n="common.cancel"></button>
         <button id="dialog-ok" class="btn btn-primary" value="ok" data-i18n="common.confirm"></button></div>
