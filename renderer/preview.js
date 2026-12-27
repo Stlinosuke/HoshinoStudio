@@ -113,11 +113,18 @@ export function moveSource(source, range, target, after) {
     if (tail.startsWith('\n\n') && (!before || before.endsWith('\n\n'))) right += 2;
     else if (tail.startsWith('\n')) right++;
     else if (!tail && before.endsWith('\n\n')) left -= 2;
-  } else if (before.endsWith(' ') && tail.startsWith(' ')) {
-    right++;
+  } else {
+    if (before.endsWith(' ') && tail.startsWith(' ')) {
+      right++;
+    }
+    // 移出行内元素后清理紧贴闭合/起始强调标记的多余空白，避免破坏 CommonMark 加粗/斜体/删除线语法。
+    const closingSpace = /^(?:\*\*|__|~~|\*|_)/.test(tail) && before.match(/[ \t]+$/);
+    if (closingSpace) left -= closingSpace[0].length;
+    const openingSpace = /(?:\*\*|__|~~|\*|_)$/.test(before) && tail.match(/^[ \t]+/);
+    if (openingSpace) right += openingSpace[0].length;
   }
   const rest = source.slice(0, left) + source.slice(right);
-  const at = pos > end ? pos - (right - left) : pos;
+  const at = pos > end ? pos - (right - left) : pos > left ? left : pos;
   const prefix = rest.slice(0, at);
   const suffix = rest.slice(at);
   const gap = inline ? ' ' : '\n\n';

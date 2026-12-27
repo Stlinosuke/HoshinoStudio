@@ -993,6 +993,11 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     } else {
       targetNode.removeAttribute('data-pv-block');
     }
+    if (freshNode.hasAttribute('data-media')) {
+      targetNode.setAttribute('data-media', freshNode.getAttribute('data-media'));
+    } else {
+      targetNode.removeAttribute('data-media');
+    }
     const oldMedias = targetNode.querySelectorAll('.preview-media[data-media]');
     const newMedias = freshNode.querySelectorAll('.preview-media[data-media]');
     if (oldMedias.length === newMedias.length) {
@@ -3351,9 +3356,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (!all.length) return '';
     const weights = [
       { w: 400, suffixes: [' Regular', ''] },
-      { w: 500, suffixes: [' Medium', ' Regular', ''] },
-      { w: 600, suffixes: [' SemiBold', ' Semibold', ' Medium', ' Bold', ''] },
-      { w: 700, suffixes: [' Bold', ' SemiBold', ''] },
+      { w: 500, suffixes: [' Medium'] },
+      { w: 600, suffixes: [' SemiBold', ' Semibold', ' Demibold'] },
+      { w: 700, suffixes: [' Bold', ' SemiBold', ' Semibold'] },
     ];
     return weights.map(({ w, suffixes }) => {
       const srcs = [];
@@ -4128,6 +4133,24 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     applyFlClashColorScheme();
   }
 
+  let viewTransitionWarmed = false;
+  function warmUpViewTransition() {
+    if (viewTransitionWarmed || readGlassOptions().performance || reduceEffects.matches || !document.startViewTransition) return;
+    if (document.documentElement.classList.contains('theme-transitioning')) return;
+    viewTransitionWarmed = true;
+    try {
+      const vt = document.startViewTransition(() => {});
+      let anim = null;
+      vt.ready.then(() => {
+        anim = document.documentElement.animate(
+          { clipPath: ['circle(100% at 0% 100%)', 'circle(100% at 0% 100%)'] },
+          { duration: 1, pseudoElement: '::view-transition-new(root)' }
+        );
+      }).catch(() => {});
+      vt.finished.finally(() => anim?.cancel());
+    } catch {}
+  }
+
   function toggleThemeWithDarkTide(nextIsDark, extraBeforeApply) {
     const root = document.documentElement;
     const toDark = Boolean(nextIsDark);
@@ -4155,6 +4178,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       return;
     }
 
+    viewTransitionWarmed = true;
     const maxRadius = Math.hypot(window.innerWidth, window.innerHeight);
     root.classList.remove('theme-to-dark', 'theme-to-light');
     root.classList.add('theme-transitioning', toDark ? 'theme-to-dark' : 'theme-to-light');
@@ -4162,15 +4186,16 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const transition = document.startViewTransition(() => applyTheme(true));
 
     let titleBarSynced = false;
+    let titleBarTimer = 0;
     const syncTitleBarNow = () => {
       if (titleBarSynced) return;
       titleBarSynced = true;
       window.hoshinoDesktop?.setTitleBarTheme?.(toDark);
     };
-    const titleBarTimer = setTimeout(syncTitleBarNow, toDark ? 720 : 680);
 
     let activeAnim = null;
     transition.ready.then(() => {
+      titleBarTimer = setTimeout(syncTitleBarNow, toDark ? 720 : 680);
       const clipFrames = toDark
         ? ['circle(0px at 0% 100%)', `circle(${maxRadius}px at 0% 100%)`]
         : [`circle(${maxRadius}px at 100% 0%)`, 'circle(0px at 100% 0%)'];
@@ -5602,6 +5627,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     requestAnimationFrame(updateRailIndicator);
     await loadWorkbenchData();
     syncAllCustomSelects();
+    setTimeout(warmUpViewTransition, 1000);
   }
 
   init().catch((err) => setStatus(t('ui.initFailed', { err: err.message })));

@@ -262,7 +262,7 @@ html.dark .btn-danger { color: #f87171; }
 .rail.is-collapsed { width: 64px; }
 .rail.is-collapsed.is-hover-open {
   width: max(160px, 11em);
-  background: var(--overlay);
+  background: var(--glass-chrome);
   box-shadow: 8px 0 28px rgba(15, 23, 42, 0.12);
 }
 .rail.is-collapsed.is-hover-open .rail-label { opacity: 1; pointer-events: auto; }
@@ -1424,7 +1424,10 @@ html.has-custom-bg :is(.topbar, .rail, .sidebar),
 .rail.is-collapsed.is-hover-open, .workspace.drawer-open .sidebar {
   backdrop-filter: blur(var(--glass-blur)) saturate(130%);
 }
-.rail.is-collapsed.is-hover-open, .workspace.drawer-open .sidebar {
+.rail.is-collapsed.is-hover-open {
+  background: color-mix(in srgb, var(--fl-chrome) max(var(--glass-floor), 100% - var(--glass-depth) * .44), transparent);
+}
+.workspace.drawer-open .sidebar {
   background: color-mix(in srgb, var(--overlay) max(var(--glass-floor), 100% - var(--glass-depth) * .44), transparent);
 }
 .rail-btn.is-active, .post-item.is-active, .toolbar, .ai-composer {
@@ -1701,8 +1704,8 @@ html.glass-economy #editor-mode-switch::before { transition: none; }
 }
 .preview-media > * { pointer-events: none; }
 .preview-media img { -webkit-user-drag: none; }
-.preview-media.media-display { display: block; margin: 1em 0; }
-.preview-media .katex-display { margin: 0; padding-block: 4px; overflow-x: auto; pointer-events: auto; }
+.preview-media.media-display { display: block; margin: 1em 0; overflow-x: auto; user-select: none; }
+.preview-media .katex-display { margin: 0; padding-block: 4px; }
 .preview-media:is(:hover,:focus-visible) {
   outline-color: var(--studio-accent); box-shadow: 0 0 0 6px var(--studio-accent-soft);
 }
@@ -1711,7 +1714,16 @@ html.glass-economy #editor-mode-switch::before { transition: none; }
   width: 12px; height: 20px; border-radius: 4px; z-index: 1;
   background: radial-gradient(circle, var(--studio-accent) 1.3px, transparent 1.6px) 0 1px / 6px 6px, var(--overlay);
 }
-.preview-media.is-dragging { opacity: .42; }
+.preview-media.is-dragging {
+  cursor: grabbing;
+  opacity: 0.58;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.22);
+  animation: cardWobble 0.45s ease-in-out infinite alternate;
+}
+.preview-media:not(.media-display).is-dragging { display: inline-block; }
+@media (prefers-reduced-motion: reduce) {
+  .preview-media.is-dragging, .preview-editable.is-dragging { animation: none; }
+}
 .preview-ghost {
   position: fixed; left: 0; top: 0; z-index: 9999; padding: 8px; pointer-events: none;
   max-width: 240px; max-height: 132px; overflow: hidden; background: var(--overlay); opacity: .8;

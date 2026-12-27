@@ -375,15 +375,14 @@ html[data-material] .floating-menu.font-popup { width: 324px; height: 370px; gap
 }
 
 /* 明暗暗潮切换 View Transitions */
-html.theme-transitioning *:not(#theme-btn):not(#theme-btn *),
-html.theme-transitioning *::before,
-html.theme-transitioning *:not(#theme-btn)::after {
+html.theme-transitioning :is(.topbar, .rail, .sidebar, .hs-spacer-deco, #pref-nav) {
   transition: none !important;
 }
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
+  will-change: clip-path;
 }
 html.theme-to-dark::view-transition-old(root) { z-index: 1; }
 html.theme-to-dark::view-transition-new(root) { z-index: 9999; }

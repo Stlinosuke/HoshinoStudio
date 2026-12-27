@@ -59,3 +59,17 @@ test('引用定义内的同名文本不能作为落点', () => {
   assert.equal(blocks[0].start, src.lastIndexOf('foo'));
   assert.equal(move(src, media[0], blocks[0], false), '[pic]: foo\n\n![a][pic]\n\nfoo');
 });
+
+test('移出行内公式时清理强调标记边界空白以保留加粗语法', () => {
+  const src = '特别地，\n\n正在震惊的我一下就有了明确的目的，那就是**从原式中提出一个 $\\frac{1}{n}$**。';
+  const { blocks, media } = render(src);
+  const moved = move(src, media[0], blocks[1], false);
+  assert.equal(moved, '特别地，\n\n$\\frac{1}{n}$ 正在震惊的我一下就有了明确的目的，那就是**从原式中提出一个**。');
+  assert.match(render(moved).html, /<strong>从原式中提出一个<\/strong>/);
+
+  const openSrc = '开头\n\n**$\\frac{1}{n}$ 从原式中提出一个**。';
+  const openParsed = render(openSrc);
+  const openMoved = move(openSrc, openParsed.media[0], openParsed.blocks[0], false);
+  assert.equal(openMoved, '$\\frac{1}{n}$ 开头\n\n**从原式中提出一个**。');
+  assert.match(render(openMoved).html, /<strong>从原式中提出一个<\/strong>/);
+});
