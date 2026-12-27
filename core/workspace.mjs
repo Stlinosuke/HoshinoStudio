@@ -26,28 +26,23 @@ export function isValidBlogWorkspace(workspaceDir) {
   return fs.existsSync(p.postsDir) || fs.existsSync(path.join(p.root, 'astro.config.mjs'));
 }
 
-// 隔离读取当前工作区的 .env / .env.local，绝不污染全局 process.env，切换工作区零串味
-export function loadWorkspaceEnv(workspaceDir) {
+// AI 配置只允许读取管理器指定的 .env.local。
+export function loadManagerEnv(dir) {
   const env = {};
-  const files = [
-    path.join(workspaceDir, '.env'),
-    path.join(workspaceDir, '.env.local'),
-  ];
-  for (const filePath of files) {
-    if (!fs.existsSync(filePath)) continue;
-    const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line || line.startsWith('#')) continue;
-      const eq = line.indexOf('=');
-      if (eq <= 0) continue;
-      const key = line.slice(0, eq).trim();
-      let val = line.slice(eq + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      if (key) env[key] = val;
+  const filePath = path.join(dir, '.env.local');
+  if (!fs.existsSync(filePath)) return env;
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    let val = line.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
     }
+    if (key) env[key] = val;
   }
   return env;
 }

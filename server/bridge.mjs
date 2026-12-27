@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { getWorkspacePaths, isValidBlogWorkspace, loadWorkspaceEnv, openInTypora } from '../core/workspace.mjs';
+import { getWorkspacePaths, isValidBlogWorkspace, loadManagerEnv, openInTypora } from '../core/workspace.mjs';
 import {
   SECTIONS,
   listPosts,
@@ -135,16 +135,6 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
   const resolvedAppEnvDir = appEnvDir || APP_ROOT;
   const customBgPath = userDataDir ? path.join(userDataDir, 'custom-bg.webp') : '';
 
-  function loadManagerEnv(ws) {
-    // 优先读取管理器目录 .env.local，其次 userData，最后兼容旧工作区 .env.local
-    const merged = {};
-    const candidates = [ws, userDataDir, resolvedAppEnvDir].filter(Boolean);
-    for (const dir of candidates) {
-      Object.assign(merged, loadWorkspaceEnv(dir));
-    }
-    return merged;
-  }
-
   async function waitForPreviewReady(proc, url, timeoutMs = 20000) {
     let exited = false;
     let exitCode = null;
@@ -271,7 +261,7 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
       }
 
       // 3.5 AI 密钥状态与自动读取模型（独立于工作区，读取管理器目录 .env.local）
-      const wsEnv = loadManagerEnv(ws);
+      const wsEnv = pathname.startsWith('/api/ai/') ? loadManagerEnv(resolvedAppEnvDir) : {};
       const serverKey = (wsEnv.DEEPSEEK_API_KEY || wsEnv.AI_API_KEY || '').trim();
       const envLocalPath = path.join(resolvedAppEnvDir, '.env.local');
 

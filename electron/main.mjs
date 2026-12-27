@@ -12,6 +12,15 @@ const __dirname = path.dirname(__filename);
 const PRELOAD_PATH = path.join(__dirname, 'preload.cjs');
 
 const MATERIALS = new Set(['soft', 'crystal', 'frosted']);
+
+function parseGlassOptions(value) {
+  if (!value || !Number.isInteger(value.transparency) || value.transparency < 0 || value.transparency > 80 ||
+      !Number.isInteger(value.blur) || value.blur < 0 || value.blur > 32 ||
+      typeof value.highlights !== 'boolean' || typeof value.performance !== 'boolean') return null;
+  const { transparency, blur, highlights, performance } = value;
+  return { transparency, blur, highlights, performance };
+}
+
 let mainWindow = null;
 let bridge = null;
 let configState = { workspaces: [], activeWorkspaceId: '' };
@@ -30,6 +39,8 @@ function loadConfig() {
         : valid[0]?.id || '';
       configState = { workspaces: valid, activeWorkspaceId: activeId };
       if (MATERIALS.has(raw.material)) configState.material = raw.material;
+      if (validListWidth(raw.listWidth)) configState.listWidth = raw.listWidth;
+      configState.glass = parseGlassOptions(raw.glass);
       return;
     }
     // 兼容旧版单工作区配置
@@ -183,16 +194,28 @@ function createWindow(port) {
 
 // 1. 窗口控制 IPC（自绘 FlClash 风格悬浮控制按钮 + 置顶固定）
 // 本地桥使用随机端口，跨次启动的材质首选项保存在应用配置中。
-ipcMain.handle('window:setMaterial', (event, material) => {
+ipcMain.handle('window:setMaterial', (event, material, options) => {
   if (event.senderFrame !== mainWindow?.webContents.mainFrame || !MATERIALS.has(material)) return false;
-  const previous = configState.material;
-  configState.material = material;
+  const glass = options === undefined ? configState.glass : parseGlassOptions(options);
+  if (options !== undefined && !glass) return false;
+  const previous = configState;
+  configState = { ...configState, material, glass };
   if (persistConfig()) return true;
-  configState.material = previous;
+  configState = previous;
   return false;
 });
+function validListWidth(width) {
+  return Number.isInteger(width) && width >= 200 && width <= 420;
+}
+ipcMain.handle('window:setListWidth', (event, width) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame || !validListWidth(width)) return false;
+  configState.listWidth = width;
+  return persistConfig();
+});
 ipcMain.handle('window:getState', () => ({
+  listWidth: configState.listWidth,
   material: configState.material,
+  glass: configState.glass,
   maximized: mainWindow ? mainWindow.isMaximized() : false,
   alwaysOnTop: mainWindow ? mainWindow.isAlwaysOnTop() : false,
 }));
@@ -253,36 +276,50 @@ ipcMain.handle('shell:openExternal', async (_, url) => {
   }
 });
 
-ipcMain.handle('shell:openPath', async (_, targetPath) => {
-  const target = targetPath || workspaceManager.getActiveDir();
-  if (typeof target === 'string' && target && fs.existsSync(target)) {
-    await shell.openPath(target);
-    return true;
-  }
-  return false;
+function validArticle(event, target) {
+  const dir = workspaceManager.getActiveDir();
+  if (!dir || event.senderFrame !== mainWindow?.webContents.mainFrame ||
+      typeof target !== 'string' || !/\.mdx?$/i.test(target)) return false;
+  try {
+    const root = fs.realpathSync(path.join(dir, 'src', 'content', 'posts'));
+    const file = fs.realpathSync(target);
+    const relative = path.relative(root, file);
+    return !relative.startsWith('..') && !path.isAbsolute(relative) &&
+      /\.mdx?$/i.test(file) && fs.statSync(file).isFile();
+  } catch { return false; }
+}
+
+function managerEnvDir() {
+  return app.isPackaged ? app.getPath('userData') : path.resolve(__dirname, '..');
+}
+
+ipcMain.handle('shell:openPath', async (event, target) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame || typeof target !== 'string') return false;
+  const known = [managerEnvDir(), path.join(managerEnvDir(), '.env.local'), ...configState.workspaces.map(w => w.dir)];
+  if (!known.includes(target) && !validArticle(event, target)) return false;
+  return !(await shell.openPath(target));
 });
 
-ipcMain.handle('shell:showInFolder', async (_, targetPath) => {
-  if (typeof targetPath === 'string' && targetPath && fs.existsSync(targetPath)) {
-    shell.showItemInFolder(targetPath);
-    return true;
-  }
-  return false;
+ipcMain.handle('shell:showInFolder', (event, target) => {
+  if (!validArticle(event, target)) return false;
+  shell.showItemInFolder(target);
+  return true;
 });
 
-ipcMain.handle('shell:openWithSystem', async (_, targetPath) => {
-  if (typeof targetPath !== 'string' || !targetPath || !fs.existsSync(targetPath)) return false;
+ipcMain.handle('shell:openWithSystem', async (event, targetPath) => {
+  if (!validArticle(event, targetPath)) return false;
   if (process.platform === 'win32') {
     const child = spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', targetPath], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
     });
-    child.unref();
-    return true;
+    return new Promise(resolve => {
+      child.once('error', () => resolve(false));
+      child.once('spawn', () => { child.unref(); resolve(true); });
+    });
   }
-  await shell.openPath(targetPath);
-  return true;
+  return !(await shell.openPath(targetPath));
 });
 
 // 3. 系统原生右键菜单（简洁现代术语，无多余 Emoji）
@@ -348,7 +385,7 @@ ipcMain.on('context-menu:show', (event, payload = {}) => {
 app.whenReady().then(async () => {
   loadConfig();
   const userDataDir = app.getPath('userData');
-  const appEnvDir = app.isPackaged ? userDataDir : path.resolve(__dirname, '..');
+  const appEnvDir = managerEnvDir();
   bridge = await startBridgeServer({
     getWorkspace: () => workspaceManager.getActiveDir(),
     setWorkspace: (dir) => workspaceManager.addOrActivate(dir),

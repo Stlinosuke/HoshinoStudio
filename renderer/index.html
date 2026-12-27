@@ -115,8 +115,9 @@
           <div id="recent-workspaces"></div>
         </section>
         <aside id="sidebar" class="sidebar">
+          <div id="list-grip" tabindex="0" role="separator" aria-orientation="vertical" aria-label="调整文章列表宽度" aria-valuemin="200"></div>
           <div class="sidebar-head">
-            <button id="new-post-btn" class="icon-btn" data-tip="新建文章">+</button>
+            <button id="new-post-btn" class="icon-btn" data-tip="新建文章" aria-label="新建文章"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h16M12 4v16"/></svg></button>
             <input id="search-posts" type="search" class="search-input" data-i18n-placeholder="ui.search" placeholder="筛选文章..." />
             <div class="sort-row"><span data-i18n="ui.list">文章列表</span>
               <select id="editor-post-sort" class="sort-select" title="文章排序方式">
@@ -192,13 +193,14 @@
           <div class="writing-paper">
           <div class="toolbar">
             <div class="toolbar-group">
-              <button class="tb-btn" data-snippet="h2" title="二级标题">
-                <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h8M4 18V6M12 18V6M17 10a2 2 0 1 1 3.4 1.4L17 15h4"/></svg>
-                <span data-i18n="editor.heading">标题</span>
-              </button>
+              <button class="tb-btn" id="heading-menu" aria-haspopup="true">H<span data-i18n="editor.heading">标题</span>⌄</button>
               <button class="tb-btn" data-snippet="bold" title="加粗">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 4h8a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z"/></svg>
               </button>
+              <button class="tb-btn" data-inline="italic"><i>I</i></button>
+              <button class="tb-btn" data-inline="strike"><s>S</s></button>
+              <button class="tb-btn" data-inline="underline"><u>U</u></button>
+              <button class="tb-btn" id="block-menu" aria-haspopup="true"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13"/></svg>⌄</button>
               <button class="tb-btn" data-snippet="code" title="行内代码">
                 <svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
               </button>
@@ -674,7 +676,7 @@
 
             <div class="settings-row material-row">
               <div class="settings-row-info">
-                <strong id="material-label" data-i18n="settings.material">浮层材质</strong>
+                <strong id="material-label" data-i18n="settings.material">界面材质</strong>
                 <span class="muted" id="material-description" aria-live="polite"></span>
                 <div class="mode-switch" role="group" aria-labelledby="material-label" aria-describedby="material-description">
                   <button type="button" class="mode-btn" data-set-material="soft" data-i18n="settings.soft">柔光玻璃</button>
@@ -689,6 +691,22 @@
                   <span><i data-icon="touch"></i><span data-i18n="ui.touch"></span></span>
                 </div>
               </div>
+            </div>
+
+            <div class="settings-row glass-options">
+              <div class="glass-sliders">
+                <label for="glass-transparency" data-i18n="settings.transparency">玻璃通透度</label>
+                <input class="scale-slider" type="range" id="glass-transparency" min="0" max="80" step="5" value="45">
+                <output for="glass-transparency" class="scale-badge" id="glass-transparency-value"></output>
+                <label for="glass-blur" data-i18n="settings.blur">背景模糊</label>
+                <input class="scale-slider" type="range" id="glass-blur" min="0" max="32" step="1" value="18">
+                <output for="glass-blur" class="scale-badge" id="glass-blur-value"></output>
+              </div>
+              <div class="glass-switches">
+                <label><span data-i18n="settings.highlights">动态高光</span><input class="fl-switch" type="checkbox" id="glass-highlights" checked></label>
+                <label><span data-i18n="settings.performance">性能模式</span><input class="fl-switch" type="checkbox" id="glass-performance" aria-describedby="glass-tip"></label>
+              </div>
+              <span class="muted" id="glass-tip"></span>
             </div>
 
             <div class="settings-row">
@@ -721,7 +739,7 @@
               <div class="scale-preview-row">
                 <div class="scale-aa-box" id="font-scale-preview">
                   <div class="scale-aa-big">Aa</div>
-                  <div class="scale-aa-sub">拖动滑条预览字号，松手平滑应用至全站。</div>
+                  <div class="scale-aa-sub" data-i18n="fmt.sample">应用内的文字将以这个大小显示</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <span id="font-scale-badge" class="scale-badge">100%</span>
@@ -747,7 +765,7 @@
               </div>
               <div class="font-pair">
                 <select id="font-global-en" class="branch-select" title="全局英文字体">
-                  <option value="">英文：默认</option>
+                  <option value="">默认</option>
                   <option value="'Google Sans', 'Segoe UI'">Google Sans</option>
                   <option value="'Inter', 'Segoe UI'">Inter</option>
                   <option value="'Segoe UI'">Segoe UI</option>
@@ -758,7 +776,7 @@
                   <option value="'Times New Roman', serif">Times New Roman</option>
                 </select>
                 <select id="font-global-zh" class="branch-select" title="全局中文字体">
-                  <option value="">中文：默认 (苹方)</option>
+                  <option value="">默认 (苹方)</option>
                   <option value="'PingFang SC', 'Hiragino Sans GB'">苹方</option>
                   <option value="'MiSans'">MiSans</option>
                   <option value="'Microsoft YaHei UI'">微软雅黑</option>
@@ -785,7 +803,7 @@
                   </div>
                   <div class="font-pair">
                     <select id="font-ui-en" class="branch-select">
-                      <option value="">英文：跟随全局</option>
+                      <option value="">跟随全局</option>
                       <option value="'Google Sans', 'Segoe UI'">Google Sans</option>
                       <option value="'Inter', 'Segoe UI'">Inter</option>
                       <option value="'Segoe UI'">Segoe UI</option>
@@ -793,7 +811,7 @@
                       <option value="'Roboto'">Roboto</option>
                     </select>
                     <select id="font-ui-zh" class="branch-select">
-                      <option value="">中文：跟随全局</option>
+                      <option value="">跟随全局</option>
                       <option value="'MiSans'">MiSans</option>
                       <option value="'Microsoft YaHei UI'">微软雅黑</option>
                       <option value="'PingFang SC', 'Noto Sans SC'">思源黑体 / 苹方</option>
@@ -809,14 +827,14 @@
                   </div>
                   <div class="font-pair">
                     <select id="font-preview-en" class="branch-select">
-                      <option value="">英文：跟随全局</option>
+                      <option value="">跟随全局</option>
                       <option value="'Google Sans', 'Segoe UI'">Google Sans</option>
                       <option value="'Georgia', serif">Georgia</option>
                       <option value="'Inter', 'Segoe UI'">Inter</option>
                       <option value="'Times New Roman', serif">Times New Roman</option>
                     </select>
                     <select id="font-preview-zh" class="branch-select">
-                      <option value="">中文：跟随全局</option>
+                      <option value="">跟随全局</option>
                       <option value="'MiSans'">MiSans</option>
                       <option value="'Microsoft YaHei UI'">微软雅黑</option>
                       <option value="'LXGW WenKai', 'LXGW WenKai Screen'">霞鹜文楷</option>
@@ -833,7 +851,7 @@
                   </div>
                   <div class="font-pair">
                     <select id="font-editor-en" class="branch-select">
-                      <option value="">英文：默认等宽</option>
+                      <option value="">默认等宽</option>
                       <option value="'JetBrains Mono'">JetBrains Mono</option>
                       <option value="'Cascadia Code'">Cascadia Code</option>
                       <option value="'Consolas'">Consolas</option>
@@ -842,7 +860,7 @@
                       <option value="'Menlo', 'Monaco'">Menlo / Monaco</option>
                     </select>
                     <select id="font-editor-zh" class="branch-select">
-                      <option value="">中文：默认 (MiSans)</option>
+                      <option value="">默认 (MiSans)</option>
                       <option value="'MiSans'">MiSans</option>
                       <option value="'Microsoft YaHei UI'">微软雅黑</option>
                       <option value="'Sarasa Mono SC'">更纱黑体等宽</option>
