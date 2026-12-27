@@ -13,6 +13,18 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-27 | v2.0.4-beta.1 | Gemini（Antigravity）
+
+- 关联提交: 5155c8a（右上角通知与详情弹窗、分支下拉精简、弹窗语义图标、全量三语 i18n）。先行版里程碑由本地标签 `v2.0.4-beta.1` 标识。
+- 完成内容：
+  1. 右上角堆叠通知（`pushNotification`）：左 4px 绿/黄/红状态条 + Bootstrap SVG 图标 + 底部 `scaleX(1→0)` 从右往左倒计时灰条（悬停同步暂停 CSS 动画与 JS 定时器）；点击通知关闭 Toast 并弹出居中玻璃详情框 `#notify-detail-dialog`（带全局灰色 `::backdrop` 遮罩、可滚动日志、复制详情、打开日志目录、关闭）；
+  2. `core/git.mjs` 的 `runBuildCheck` 传入 `NO_COLOR=1` 并剥离 ANSI 转义序列、提取页数/耗时或首条错误摘要；移除页面常驻 `#build-log` 黑框，构建/推送/拉取/同步/提交统一接入右上角通知；
+  3. 精简 `#git-branch-select`：仅展示本地分支（纯分支名）与本地尚未检出的远程分支；本地/远程历史切换胶囊显示具体分支与远程引用；
+  4. `#text-dialog` 确认/提示弹窗新增 42px 语义色底 + Bootstrap ⚠ / ℹ SVG 大图标；
+  5. `renderer/i18n.js` 扩展至 394 条三语全对齐字典，支持 `{param}` 插值与 `data-i18n-tip` / `data-i18n-title`，补齐 `index.html`（256 处）与 `app.js`（114 处）动态文案并在切换语言时全量即时刷新。
+- 验证结果：`npm run check`（9 个脚本全过）、`node --test tests/preview.test.mjs`（6/6 通过）、三语字典与 HTML/JS 键名一致性脚本校验 0 缺失通过。
+- 交接建议：待用户实机验收 `v2.0.4-beta.1`（尤其是右上角通知动效、悬停暂停、点击详情遮罩、构建检查与 English 界面），无问题即可收口发正式版 `v2.0.4` 并推送远程。
+
 ### 2026-12-27 | v2.0.4-alpha.1 | Gemini（Antigravity）
 
 - 关联提交: b8eb848（6 项体验修复 + 后台调试日志）。先行版里程碑由本地标签 `v2.0.4-alpha.1` 标识。

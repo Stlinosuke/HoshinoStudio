@@ -3,6 +3,19 @@
 All notable changes to **HoshinoStudio Desktop** will be documented in this file.
 本项目由用户策划，并由 **Gemini & GPT 交叉维护**（交接上下文见 [COLLAB_LOG.md](./COLLAB_LOG.md)）。
 
+## [2.0.4-beta.1] - 2026-12-27 [by Gemini]
+
+### Added
+- 新增右上角状态通知系统：支持成功（绿）/ 警告（黄）/ 错误（红）竖直状态色条、Bootstrap SVG 语义图标与底部从右往左缩减的倒计时灰条（悬停暂停）；点击通知可打开带全局灰色遮罩的居中详情弹窗，支持查阅干净日志、一键复制详情与跳转调试日志目录。
+
+### Changed
+- 重构版本与部署页分支下拉框：仅列本地分支及尚未本地检出的远程分支，消除 `main -> origin/main` 与 `origin/main` 重复展示；提交历史顶部清晰标明「本地 (`<branch>`) / 远程 (`<remote>/<branch>`)」。
+- 退出未保存确认与危险操作弹窗新增 Bootstrap Icons 风格 ⚠ / ℹ 语义大图标，层次更清晰。
+- 构建检查改为剥离 ANSI 颜色控制符并提取摘要后通过右上角通知反馈，移除常驻页面无法关闭的旧构建日志黑框。
+
+### Fixed
+- 补全 English 及繁中界面国际化（`394` 条三语字典对齐 + `256` 处 HTML 绑定 + 支持 `data-i18n-tip`/`data-i18n-title` 与参数插值），切换语言即时生效。
+
 ## [2.0.4-alpha.1] - 2026-12-27 [by Gemini]
 
 ### Added
