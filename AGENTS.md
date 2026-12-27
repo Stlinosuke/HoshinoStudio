@@ -38,7 +38,7 @@ HoshinoStudio-Desktop/
 ├── AGENTS.md               # 本文件：桌面端规则、安全边界与架构地图
 ├── COLLAB_LOG.md           # Gemini × GPT 多 AI 协作交接日志
 ├── CHANGELOG.md            # 独立 SemVer 版本日志（从 v1.0.0 起）
-├── CHATLOG.md              # 人类 & AI 双用记忆恢复面板
+├── CHATLOG.md              # 仅本地保留的记忆恢复面板，已被 Git 忽略
 ├── README.md               # 启动与功能说明
 ├── package.json            # 依赖与启动脚本
 ├── electron/
@@ -54,10 +54,22 @@ HoshinoStudio-Desktop/
 │   └── git.mjs             # 可视化 Git 分支管理 / 垂直时间线 / Diff / Stage / Commit / Push / Revert / Reset
 ├── server/
 │   └── bridge.mjs          # 内嵌于主进程的 127.0.0.1 本地 HTTP 桥（零外部端口暴露，随机空闲端口）
-└── renderer/               # FlClash 简约磨砂 / 液态玻璃多视图桌面前端
+└── renderer/               # FlClash 风格桌面前端，提供柔光、冰晶和磨砂浮层
     ├── assets/logo.svg     # 原创单色镂空应用内品牌图标
     ├── i18n.js             # 简中 / 繁中 / English 多语言字典
-    ├── index.html
-    ├── studio.css
-    └── app.js
+    ├── index.html          # 窗口栏、导航、写作台与管理页面
+    ├── studio.css          # 表面层级、浮层材质和 1160 / 1280 px 响应式布局
+    └── app.js              # 工作区切换、文章编辑、列表筛选与 Git 状态展示
 ```
+
+## 4. 写作与工作区的数据流
+
+- 主进程的 `workspace:pick` 只返回选择的路径。渲染端先检查未保存内容，再通过 `POST /api/workspace` 或 `POST /api/workspaces/activate` 激活工作区。窗口关闭或刷新时，主进程响应 `will-prevent-unload` 并确认是否放弃修改。
+- 写作台的保存按钮和 Ctrl+S 共用 `saveCurrent`。未切换草稿状态时使用 `keep`。写入完成后，只有编辑版本与提交请求时一致才能清除未保存标记。
+- `/api/git/status` 的 `available` 区分仓库不可用和无改动。`ahead` 只在可以读取上游跟踪分支时显示。部署结果需要平台提供，不能从提交或推送推断。
+
+## 5. 浮层材质与持久化
+
+- `renderer/studio.css` 的 `.glass-surface` 供设置预览、菜单和弹窗共用。动态创建的菜单在 `showMenu` 中绑定 `trackGlass`，静态浮层由 `initMaterials` 统一绑定。正文与常驻列表保持清晰。
+- 本地桥每次启动使用随机端口。材质通过 `window:getState` 和 `window:setMaterial` 跨启动读写，保存在 `userData/hoshino-studio-config.json`。主进程只接受应用主帧传入的 `soft`、`crystal`、`frosted`。当前来源的 `localStorage` 用于首屏与旧偏好兼容，旧值 `liquid` 对应 `soft`。
+- 根目录执行 `npm run check` 检查桌面端语法。视觉与交互回归使用临时博客和隔离的 Electron 用户配置。

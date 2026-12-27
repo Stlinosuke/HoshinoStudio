@@ -403,8 +403,10 @@ export function startBridgeServer({ getWorkspace, setWorkspace, workspaceManager
 
       // 6. Git 与部署 API
       if (method === 'GET' && pathname === '/api/git/status') {
+        const status = getDetailedGitStatus(ws);
+        if (!status.available) return sendJson(res, 200, status);
         return sendJson(res, 200, {
-          ...getDetailedGitStatus(ws),
+          ...status,
           branches: listBranches(ws),
           history: getCommitHistory(ws, 25),
           latest: getLatestCommitInfo(ws),

@@ -85,7 +85,12 @@ export function createPost(workspaceDir, { title, description = '', section = 'b
     ...(draft ? { draft: true } : {}),
   };
 
-  fs.writeFileSync(filePath, serializeFrontmatter(frontmatter, '\n## 前言\n\n在这里开始写作...\n'), 'utf8');
+  try {
+    fs.writeFileSync(filePath, serializeFrontmatter(frontmatter, '\n## 前言\n\n在这里开始写作...\n'), { encoding: 'utf8', flag: 'wx' });
+  } catch (err) {
+    if (err.code === 'EEXIST') throw new Error(`文章已存在：${path.basename(filePath)}`);
+    throw err;
+  }
   return getPostByFilename(workspaceDir, filename);
 }
 
@@ -128,7 +133,11 @@ export function savePostByFilename(workspaceDir, filename, { frontmatter, conten
   if (!fs.existsSync(filePath)) throw new Error(`找不到文章：${safeName}`);
 
   const nowStr = formatLocalDateTime();
+  // 保留博客自定义字段，编辑器管理的可选字段允许被清空。
+  const custom = { ...matter(fs.readFileSync(filePath, 'utf8')).data };
+  for (const field of ['updatedDate', 'topic', 'cover', 'banner', 'sticky', 'math']) delete custom[field];
   const nextData = {
+    ...custom,
     title: String(frontmatter.title || '').trim() || safeName.replace(/\.md$/, ''),
     description: String(frontmatter.description || '').trim(),
     pubDate: frontmatter.pubDate || nowStr,
@@ -137,7 +146,8 @@ export function savePostByFilename(workspaceDir, filename, { frontmatter, conten
     category: String(frontmatter.category || '随笔').trim(),
     ...(frontmatter.topic ? { topic: String(frontmatter.topic).trim() } : {}),
     tags: Array.isArray(frontmatter.tags) ? frontmatter.tags.map((t) => String(t).trim()).filter(Boolean) : [],
-    ...(frontmatter.cover ? { cover: String(frontmatter.cover).trim(), banner: String(frontmatter.banner || frontmatter.cover).trim() } : {}),
+    ...(frontmatter.cover ? { cover: String(frontmatter.cover).trim() } : {}),
+    ...(frontmatter.banner ? { banner: String(frontmatter.banner).trim() } : {}),
     author: String(frontmatter.author || 'Author').trim(),
     abbrlink: frontmatter.abbrlink || generateAbbrlink(frontmatter.title || safeName),
     ...(Number(frontmatter.sticky) > 0 ? { sticky: Number(frontmatter.sticky) } : {}),

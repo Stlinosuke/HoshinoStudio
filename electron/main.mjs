@@ -11,6 +11,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PRELOAD_PATH = path.join(__dirname, 'preload.cjs');
 
+const MATERIALS = new Set(['soft', 'crystal', 'frosted']);
 let mainWindow = null;
 let bridge = null;
 let configState = { workspaces: [], activeWorkspaceId: '' };
@@ -28,6 +29,7 @@ function loadConfig() {
         ? raw.activeWorkspaceId
         : valid[0]?.id || '';
       configState = { workspaces: valid, activeWorkspaceId: activeId };
+      if (MATERIALS.has(raw.material)) configState.material = raw.material;
       return;
     }
     // 兼容旧版单工作区配置
@@ -47,7 +49,10 @@ function loadConfig() {
 function persistConfig() {
   try {
     fs.writeFileSync(getConfigPath(), JSON.stringify(configState, null, 2), 'utf8');
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function getActiveWorkspaceObj() {
@@ -150,6 +155,17 @@ function createWindow(port) {
     emitWindowState();
   });
 
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      message: '当前文章尚未保存完毕，确定放弃更改并离开吗？',
+      buttons: ['继续编辑', '放弃更改'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    // Electron 在此事件上用 preventDefault 允许继续关闭或刷新。
+    if (choice === 1) event.preventDefault();
+  });
   mainWindow.on('maximize', emitWindowState);
   mainWindow.on('unmaximize', emitWindowState);
   mainWindow.on('always-on-top-changed', emitWindowState);
@@ -166,7 +182,17 @@ function createWindow(port) {
 }
 
 // 1. 窗口控制 IPC（自绘 FlClash 风格悬浮控制按钮 + 置顶固定）
+// 本地桥使用随机端口，跨次启动的材质首选项保存在应用配置中。
+ipcMain.handle('window:setMaterial', (event, material) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame || !MATERIALS.has(material)) return false;
+  const previous = configState.material;
+  configState.material = material;
+  if (persistConfig()) return true;
+  configState.material = previous;
+  return false;
+});
 ipcMain.handle('window:getState', () => ({
+  material: configState.material,
   maximized: mainWindow ? mainWindow.isMaximized() : false,
   alwaysOnTop: mainWindow ? mainWindow.isAlwaysOnTop() : false,
 }));
@@ -193,8 +219,7 @@ ipcMain.handle('workspace:pick', async () => {
     defaultPath: workspaceManager.getActiveDir() || path.resolve(__dirname, '..', '..'),
   });
   if (res.canceled || !res.filePaths[0]) return null;
-  workspaceManager.addOrActivate(res.filePaths[0]);
-  return workspaceManager.getActiveDir();
+  return res.filePaths[0];
 });
 
 ipcMain.handle('dialog:pickImage', async () => {

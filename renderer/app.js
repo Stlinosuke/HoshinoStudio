@@ -1,4 +1,5 @@
 (() => {
+  const { t } = window.hoshinoI18n;
   const $ = (id) => document.getElementById(id);
 
   const state = {
@@ -10,7 +11,13 @@
     friends: [],
     current: null,
     dirty: false,
-    dashFilter: 'all',
+    workspaceDir: '',
+    workspaceValid: false,
+    switching: false,
+    openId: 0,
+    postScroll: 0,
+    saving: false,
+    revision: 0,
     sortBy: localStorage.getItem('hoshino-studio-sort-by') || 'updated',
     sortDesc: localStorage.getItem('hoshino-studio-sort-dir') !== 'asc',
     selectedDiffFile: '',
@@ -48,7 +55,32 @@
     'game-card': () => `\n<div class="game-card">\n  <img class="game-card-cover" src="/img/ProjectSekai.webp" alt="游戏封面" />\n  <div>\n    <div class="game-card-title">\n      <span>Project SEKAI</span>\n      <span class="badge badge-orange">音游</span>\n      <span class="badge badge-green">持续游玩中</span>\n    </div>\n    <div class="game-card-score">★★★★★ 9.5 / 10</div>\n    <p class="game-card-desc">写下一句话锐评或通关感想...</p>\n  </div>\n</div>\n`,
   };
 
-  function setStatus(msg) { $('status-msg').textContent = msg; }
+  let statusTimer;
+  function setStatus(msg) {
+    const bar = document.querySelector('.statusbar');
+    $('status-msg').textContent = msg;
+    bar.hidden = !msg;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { bar.hidden = true; }, 3600);
+  }
+
+  // Electron 不支持 window.prompt，用同一表单处理文本输入。
+  function askText(label, initial = '') {
+    const dialog = $('text-dialog');
+    if (dialog.open) return Promise.resolve(null);
+    $('dialog-label').textContent = label;
+    $('dialog-value').value = initial;
+    dialog.returnValue = '';
+    return new Promise((resolve) => {
+      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' ? $('dialog-value').value : null), { once: true });
+      dialog.showModal();
+      $('dialog-value').select();
+    });
+  }
+
+  function canLeave() {
+    return !state.saving && (!state.dirty || confirm('当前文章有未保存的更改，确定放弃吗？'));
+  }
   function escapeHtml(str) {
     return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
@@ -59,7 +91,9 @@
     return cjk + words;
   }
   function markDirty(flag = true) {
+    state.revision++;
     state.dirty = flag;
+    $('save-status').textContent = t(flag ? 'ui.unsaved' : 'ui.saved');
     $('dirty-dot').classList.toggle('hidden', !flag);
   }
   async function api(url, opts = {}) {
@@ -83,6 +117,7 @@
   }
 
   function switchView(view) {
+    if (state.activeView === 'posts') state.postScroll = $('view-posts').scrollTop;
     state.activeView = view;
     document.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.view === view));
     document.querySelectorAll('.view-pane').forEach((p) => {
@@ -96,14 +131,16 @@
     });
     updateRailIndicator();
 
-    const isEditor = view === 'editor';
-    $('editor-top-controls').classList.toggle('hidden', !isEditor);
-    $('editor-action-btns').classList.toggle('hidden', !isEditor);
-    if (!isEditor) $('meta-panel').classList.add('hidden');
+    closePanels();
+    closeFloatingMenu();
+    closeSlashMenu();
+    closeDrawer();
+    $('nav-rail').classList.remove('is-hover-open');
+    if (!state.workspaceValid && !['settings', 'ai', 'editor'].includes(view)) return switchView('editor');
 
     if (view === 'editor' && cmEditor) setTimeout(() => cmEditor.refresh(), 20);
     if (view === 'ai') syncAiPreviewPane();
-    if (view === 'posts') renderPostsDashboard();
+    if (view === 'posts') { renderPostsDashboard(); $('view-posts').scrollTop = state.postScroll || 0; }
     if (view === 'media') loadImages();
     if (view === 'friends') loadFriends();
     if (view === 'publish') loadPublishCenter();
@@ -126,8 +163,8 @@
       tabSize: 2,
       indentUnit: 2,
       extraKeys: {
-        'Ctrl-S': () => saveCurrent('keep'),
-        'Cmd-S': () => saveCurrent('keep'),
+        'Ctrl-S': () => saveCurrent(),
+        'Cmd-S': () => saveCurrent(),
         Up: () => (handleSlashKey('ArrowUp') ? undefined : window.CodeMirror.Pass),
         Down: () => (handleSlashKey('ArrowDown') ? undefined : window.CodeMirror.Pass),
         Enter: () => (handleSlashKey('Enter') ? undefined : window.CodeMirror.Pass),
@@ -490,6 +527,7 @@
       (item, i) =>
         `<button type="button" class="slash-item ${i === slashActiveIdx ? 'is-active' : ''}" data-slash-idx="${i}">${escapeHtml(item.label)}<span>${escapeHtml(item.desc)}</span></button>`
     ).join('');
+    $('slash-menu').querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
     $('slash-menu').querySelectorAll('[data-slash-idx]').forEach((b) => {
       b.addEventListener('mousedown', (e) => {
         e.preventDefault();
@@ -518,9 +556,8 @@
       renderSlashMenu();
       const coords = cmEditor.cursorCoords(true, 'window');
       const menu = $('slash-menu');
-      menu.style.left = `${Math.min(window.innerWidth - 265, Math.max(12, coords.left))}px`;
-      menu.style.top = `${Math.min(window.innerHeight - 300, coords.bottom + 4)}px`;
       menu.classList.remove('hidden');
+      placePopup(menu, { getBoundingClientRect: () => coords }, false, 280);
     } else {
       closeSlashMenu();
     }
@@ -706,7 +743,7 @@
       });
     });
 
-    $('status-words').textContent = `${countWords(md)} 字`;
+    $('status-words').textContent = `${countWords(md)} ${t('ui.wordUnit')}`;
     if (state.activeView === 'ai') syncAiPreviewPane();
   }
 
@@ -729,7 +766,9 @@
   }
 
   async function loadPosts(openFirst = false) {
+    const workspace = state.workspaceDir;
     const data = await api('/api/posts');
+    if (workspace !== state.workspaceDir) return;
     state.posts = data.posts || [];
     state.stats = data.stats || null;
     renderEditorPostList();
@@ -737,204 +776,271 @@
     if (openFirst && !state.current && state.posts.length > 0) {
       await openPost(state.posts[0].filename);
     }
+    renderStartPage();
   }
 
-  function renderEditorPostList(animate = false) {
-    const q = $('search-posts').value.trim().toLowerCase();
-    const filtered = sortPostList(
-      state.posts.filter((p) => !q || p.title.toLowerCase().includes(q) || p.section.toLowerCase().includes(q))
-    );
-    $('post-list').innerHTML = filtered
-      .map((post, i) => {
-        const active = state.current?.filename === post.filename ? 'is-active' : '';
-        const anim = animate ? `is-animating" style="animation-delay:${Math.min(i * 18, 160)}ms` : '';
-        const pill = post.draft ? `<span class="pill pill-draft">草稿</span>` : `<span class="pill pill-pub">已发布</span>`;
-        return `
-          <div class="post-item ${active} ${anim}" data-filename="${escapeHtml(post.filename)}">
-            <div class="post-item-title">
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${post.sticky ? '[顶] ' : ''}${escapeHtml(post.title)}</span>
-            </div>
-            <div class="post-item-meta">${pill}<span>${escapeHtml(post.section)}</span><span>·</span><span>${post.words}字</span></div>
-          </div>`;
-      })
-      .join('');
+  // 分支、同步和还原可能改写磁盘上的文章。编辑中的内容始终留在编辑器内。
+  async function reloadAfterGitChange() {
+    const workspace = state.workspaceDir;
+    const current = state.current;
+    await loadPosts(true);
+    if (!current || workspace !== state.workspaceDir || current !== state.current) return;
+    if (state.dirty || state.saving) {
+      setStatus('工作区已更新，已保留编辑内容。保存前请核对磁盘上的文章。');
+      return;
+    }
+    if (state.posts.some(p => p.filename === current.filename)) await openPost(current.filename, true);
+    else {
+      clearArticle();
+      if (state.posts.length) await openPost(state.posts[0].filename);
+      renderStartPage();
+    }
+  }
 
-    $('post-list').querySelectorAll('.post-item').forEach((n) => {
-      n.addEventListener('click', () => openPost(n.dataset.filename));
-    });
+  function sectionName(section) {
+    return ['blog', 'gaming', 'dev', 'learning'].includes(section) ? t('posts.' + section) : section;
+  }
+
+  function postDate(post) {
+    const date = new Date(post.updatedDate || post.pubDate);
+    return date.getTime() > 0 ? date.toLocaleDateString(document.documentElement.lang, {
+      year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+      month: 'short', day: 'numeric',
+    }) : '—';
+  }
+
+  function matchesPost(post, query) {
+    return !query || [post.title, post.section, sectionName(post.section), ...post.tags]
+      .some((v) => v.toLowerCase().includes(query));
+  }
+
+  function postTitleHtml(post) {
+    const title = escapeHtml(post.title);
+    if (!post.sticky) return title;
+    return `<span role="img" aria-label="${t('ui.pin')}" style="display:inline-flex;vertical-align:-0.17em;margin-inline-end:5px;color:var(--studio-accent)">${ICON_SVG.pinOff}</span>${title}`;
+  }
+
+  function renderEditorPostList() {
+    const q = $('search-posts').value.trim().toLowerCase();
+    const host = $('post-list');
+    const scroll = host.scrollTop;
+    host.innerHTML = sortPostList(state.posts.filter((p) => matchesPost(p, q))).map((post) => `
+      <button class="post-item ${state.current?.filename === post.filename ? 'is-active' : ''}" data-filename="${escapeHtml(post.filename)}" data-tip="${escapeHtml(post.title)}">
+        <span class="post-item-title">${postTitleHtml(post)}</span>
+        <span class="post-item-meta">${post.draft ? `<span class="post-state draft">${t('posts.draft')}</span>` : escapeHtml(sectionName(post.section))} · ${postDate(post)}</span>
+      </button>`).join('') || `<p class="muted empty-message">${t('ui.none')}</p>`;
+    host.scrollTop = scroll;
   }
 
   let activeFloatingMenu = null;
-  function closeFloatingMenu() {
-    if (activeFloatingMenu) {
-      activeFloatingMenu.remove();
-      activeFloatingMenu = null;
-    }
-    document.querySelectorAll('.cselect-trigger.is-open').forEach((t) => t.classList.remove('is-open'));
+  let menuAnchor = null;
+  function closeFloatingMenu(focus = false) {
+    activeFloatingMenu?.remove();
+    activeFloatingMenu = null;
+    if (focus) menuAnchor?.focus({ preventScroll: true });
+    menuAnchor = null;
+    document.querySelectorAll('.cselect-trigger.is-open').forEach((el) => el.classList.remove('is-open'));
   }
 
-  function openPostOpenMenu(anchorEl, post) {
-    closeFloatingMenu();
-    const rect = anchorEl.getBoundingClientRect();
-    const menu = document.createElement('div');
-    menu.className = 'floating-menu';
-    menu.innerHTML = `
-      <button type="button" class="floating-menu-item" data-open-act="default">用默认应用打开</button>
-      <button type="button" class="floating-menu-item" data-open-act="folder">在文件资源管理器中定位</button>
-      <button type="button" class="floating-menu-item" data-open-act="openwith">选择其他打开方式...</button>`;
-    document.body.appendChild(menu);
-    const mw = menu.offsetWidth || 180;
-    const mh = menu.offsetHeight || 110;
-    menu.style.left = `${Math.min(window.innerWidth - mw - 10, Math.max(10, rect.right - mw))}px`;
-    menu.style.top = `${rect.bottom + mh + 10 > window.innerHeight ? rect.top - mh - 6 : rect.bottom + 6}px`;
-    activeFloatingMenu = menu;
+  function placePopup(menu, anchor, alignRight = false, limit = Infinity) {
+    const rect = anchor.getBoundingClientRect();
+    const below = innerHeight - rect.bottom - 18;
+    const above = rect.top - 18;
+    menu.style.maxHeight = Math.min(limit, Math.max(below, above)) + 'px';
+    const left = alignRight ? rect.right - menu.offsetWidth : rect.left;
+    menu.style.left = Math.max(12, Math.min(left, innerWidth - menu.offsetWidth - 12)) + 'px';
+    menu.style.top = (menu.offsetHeight <= below || below >= above
+      ? rect.bottom + 6 : rect.top - menu.offsetHeight - 6) + 'px';
+  }
 
-    menu.querySelectorAll('[data-open-act]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const act = btn.dataset.openAct;
-        closeFloatingMenu();
-        if (act === 'default') {
-          await window.hoshinoDesktop?.openPath?.(post.filePath);
-          setStatus(`已使用系统默认应用打开 ${post.filename}`);
-        } else if (act === 'folder') {
-          await window.hoshinoDesktop?.showInFolder?.(post.filePath);
-          setStatus(`已在资源管理器中定位 ${post.filename}`);
-        } else if (act === 'openwith') {
-          await window.hoshinoDesktop?.openWithSystem?.(post.filePath);
-          setStatus(`已调出系统打开方式`);
-        }
-      });
-    });
+  function showMenu(menu, anchor, right = false, limit) {
+    menu.classList.add('glass-surface');
+    trackGlass(menu);
+    document.body.appendChild(menu);
+    activeFloatingMenu = menu;
+    menuAnchor = anchor;
+    placePopup(menu, anchor, right, limit);
+    const selected = menu.querySelector('.is-selected') || menu.querySelector('button');
+    selected?.focus({ preventScroll: true });
+    selected?.scrollIntoView({ block: 'nearest' });
+  }
+
+  const panels = { 'meta-panel': 'toggle-meta-btn', 'component-popover': 'component-menu-btn' };
+  function closePanels(focus = false) {
+    for (const [panel, trigger] of Object.entries(panels)) {
+      if (focus && !$(panel).classList.contains('hidden')) $(trigger).focus();
+      $(panel).classList.add('hidden');
+      $(trigger).setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function togglePanel(id) {
+    const opening = $(id).classList.contains('hidden');
+    closeFloatingMenu();
+    closePanels();
+    if (!opening) return;
+    const anchor = $(panels[id]);
+    $(id).classList.remove('hidden');
+    $(id).scrollTop = 0;
+    anchor.setAttribute('aria-expanded', 'true');
+    placePopup($(id), anchor, id === 'meta-panel');
+    $(id).querySelector('button, input')?.focus({ preventScroll: true });
+  }
+
+  function postActionIcon(action) {
+    if (action === 'toggle-sticky') return ICON_SVG.pinOff;
+    const paths = {
+      folder: 'M3 18V5a1 1 0 0 1 1-1h5l2 3h8a1 1 0 0 1 1 1v2M3 19l3-8h16l-3 8H3z',
+      openwith: 'M14 4h6v6m0-6L10 14M9 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4',
+      touch: 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 3v4m8-4v4M4 10h16M8 14h1m3 0h1m3 0h.1M8 17h1m3 0h1',
+      'toggle-draft': 'M13 3H5v18h14v-6M10 13l9-9 2 2-9 9-3 1z',
+      delete: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7',
+    };
+    return `<svg class="ui-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[action]}"/></svg>`;
+  }
+
+  function openMore(anchor, post) {
+    if (menuAnchor === anchor) return closeFloatingMenu();
+    closeFloatingMenu();
+    const menu = document.createElement('div');
+    menu.className = 'floating-menu post-actions-menu';
+    const choices = [
+      ['folder', 'ui.folder'], ['openwith', 'ui.other'],
+      ['toggle-sticky', post.sticky ? 'ui.unpin' : 'ui.pin'], ['touch', 'ui.touch'],
+      ['toggle-draft', post.draft ? 'ui.ready' : 'ui.draft'], ['delete', 'common.delete'],
+    ];
+    for (const [act, label] of choices) {
+      const item = document.createElement('button');
+      item.className = 'floating-menu-item';
+      item.innerHTML = postActionIcon(act) + escapeHtml(t(label));
+      if (act === 'touch') item.dataset.tip = t('ui.touchHelp');
+      if (act === 'delete') item.classList.add('danger-action');
+      item.onclick = () => {
+        closeFloatingMenu(true);
+        postAction(act, post).catch((err) => alert(err.message));
+      };
+      menu.appendChild(item);
+    }
+    showMenu(menu, anchor, true);
+  }
+
+  async function postAction(action, post) {
+    const file = post.filename;
+    const path = '/api/posts/' + encodeURIComponent(file);
+    const current = state.current?.filename === file;
+    const desktop = window.hoshinoDesktop;
+    if (action === 'edit') {
+      if (current || await openPost(file)) switchView('editor');
+      return;
+    }
+    if (action === 'open') return desktop ? desktop.openPath(post.filePath) : api(path + '/open-typora', { method: 'POST' });
+    if (action === 'folder') return desktop?.showInFolder(post.filePath);
+    if (action === 'openwith') return desktop?.openWithSystem(post.filePath);
+    if (current && (state.dirty || state.saving)) {
+      alert('请先保存当前文章，再执行此操作。');
+      return;
+    }
+    if (action === 'delete' && !confirm(`确定删除《${post.title}》？\n${file}`)) return;
+    if (action === 'touch' && !confirm(`${post.title}\n${t('ui.touchHelp')}？`)) return;
+    const ws = state.workspaceDir;
+    await api(action === 'delete' ? path : path + '/' + action, { method: action === 'delete' ? 'DELETE' : 'POST' });
+    if (state.workspaceDir !== ws) return;
+    if (state.current?.filename === file && !state.dirty && !state.saving) {
+      if (action === 'delete') clearArticle();
+      else await openPost(file, true);
+    }
+    await loadPosts(true);
+    await refreshGitBadge();
   }
 
   function renderPostsDashboard() {
-    if (state.stats) {
-      $('posts-summary').textContent = `共 ${state.stats.total} 篇（已发布 ${state.stats.published} · 草稿 ${state.stats.drafts}）· 约 ${state.stats.totalWords.toLocaleString()} 字`;
-    }
-    const f = state.dashFilter;
-    const list = sortPostList(
-      state.posts.filter((p) => {
-        if (f === 'all') return true;
-        if (f === 'published') return !p.draft;
-        if (f === 'draft') return p.draft;
-        return p.section === f;
-      })
-    );
-
-    $('dash-posts-grid').innerHTML = list.length
-      ? list
-          .map((p, i) => {
-            const pill = p.draft ? `<span class="pill pill-draft">草稿</span>` : `<span class="pill pill-pub">已发布</span>`;
-            const pub = p.pubDate ? new Date(p.pubDate).toISOString().slice(0, 10) : '--';
-            return `
-              <div class="dash-post-row" style="animation-delay:${Math.min(i * 20, 180)}ms">
-                <div class="dash-post-info">
-                  <div class="dash-post-title">
-                    <span>${p.sticky ? '[顶] ' : ''}${escapeHtml(p.title)}</span>
-                    ${pill}
-                    <span class="badge">${escapeHtml(p.section)}</span>
-                  </div>
-                  <div class="dash-post-sub">${escapeHtml(p.filename)} · ${pub} · ${p.words} 字</div>
-                </div>
-                <div class="dash-post-actions">
-                  <button class="btn btn-primary" data-dash-edit="${escapeHtml(p.filename)}">编辑</button>
-                  <div class="split-open-group">
-                    <button type="button" class="btn btn-soft split-open-main" data-dash-open="${escapeHtml(p.filename)}">打开</button>
-                    <button type="button" class="btn btn-soft split-open-caret" data-dash-open-menu="${escapeHtml(p.filename)}" title="更多打开方式">▾</button>
-                  </div>
-                  <button class="btn btn-soft" data-dash-touch="${escapeHtml(p.filename)}">刷新</button>
-                  <button class="btn btn-soft" data-dash-draft="${escapeHtml(p.filename)}">${p.draft ? '发布' : '转草稿'}</button>
-                  <button class="btn btn-soft" data-dash-sticky="${escapeHtml(p.filename)}">${p.sticky ? '取消置顶' : '置顶'}</button>
-                  <button class="btn btn-danger" data-dash-del="${escapeHtml(p.filename)}">删除</button>
-                </div>
-              </div>`;
-          })
-          .join('')
-      : `<div class="card muted" style="text-align:center;padding:30px;">当前筛选下暂无文章</div>`;
-
-    $('dash-posts-grid').querySelectorAll('[data-dash-edit]').forEach((b) =>
-      b.addEventListener('click', async () => { await openPost(b.dataset.dashEdit); switchView('editor'); })
-    );
-    $('dash-posts-grid').querySelectorAll('[data-dash-open]').forEach((b) =>
-      b.addEventListener('click', async () => {
-        const post = state.posts.find((p) => p.filename === b.dataset.dashOpen);
-        if (post?.filePath && window.hoshinoDesktop?.openPath) {
-          await window.hoshinoDesktop.openPath(post.filePath);
-          setStatus(`已使用默认应用打开 ${post.filename}`);
-        } else {
-          await api(`/api/posts/${encodeURIComponent(b.dataset.dashOpen)}/open-typora`, { method: 'POST' });
-        }
-      })
-    );
-    $('dash-posts-grid').querySelectorAll('[data-dash-open-menu]').forEach((b) =>
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const post = state.posts.find((p) => p.filename === b.dataset.dashOpenMenu);
-        if (post) openPostOpenMenu(b, post);
-      })
-    );
-    $('dash-posts-grid').querySelectorAll('[data-dash-touch]').forEach((b) =>
-      b.addEventListener('click', async () => {
-        const res = await api(`/api/posts/${encodeURIComponent(b.dataset.dashTouch)}/touch`, { method: 'POST' });
-        setStatus(`已刷新更新日期：${res.updatedDate}`);
-        await loadPosts(false);
-      })
-    );
-    $('dash-posts-grid').querySelectorAll('[data-dash-draft]').forEach((b) =>
-      b.addEventListener('click', async () => {
-        await api(`/api/posts/${encodeURIComponent(b.dataset.dashDraft)}/toggle-draft`, { method: 'POST' });
-        await loadPosts(false);
-        await refreshGitBadge();
-      })
-    );
-    $('dash-posts-grid').querySelectorAll('[data-dash-sticky]').forEach((b) =>
-      b.addEventListener('click', async () => {
-        await api(`/api/posts/${encodeURIComponent(b.dataset.dashSticky)}/toggle-sticky`, { method: 'POST' });
-        await loadPosts(false);
-      })
-    );
-    $('dash-posts-grid').querySelectorAll('[data-dash-del]').forEach((b) =>
-      b.addEventListener('click', async () => {
-        if (!confirm(`确定删除文章 ${b.dataset.dashDel} 吗？`)) return;
-        await api(`/api/posts/${encodeURIComponent(b.dataset.dashDel)}`, { method: 'DELETE' });
-        if (state.current?.filename === b.dataset.dashDel) state.current = null;
-        await loadPosts(true);
-        await refreshGitBadge();
-      })
-    );
+    const query = $('dash-search').value.trim().toLowerCase();
+    const section = $('dash-section').value;
+    const status = $('dash-status').value;
+    const list = sortPostList(state.posts.filter((p) =>
+      (status === 'all' || (status === 'draft') === p.draft) &&
+      (section === 'all' || p.section === section) && matchesPost(p, query)
+    ));
+    const drafts = list.filter(p => p.draft).length;
+    $('posts-summary').textContent = `${list.length} ${t('ui.count')} · ${t('posts.draft')} ${drafts} · ${t('ui.words')} ${list.reduce((n, p) => n + p.words, 0).toLocaleString()}`;
+    const header = ['title','topic','status','date','words'].map(k => `<span>${t('ui.' + k)}</span>`).join('');
+    $('dash-posts-grid').innerHTML = `<div class="dash-post-row dash-head">${header}</div>` +
+      (list.map(p => `
+        <div class="dash-post-row" data-file="${escapeHtml(p.filename)}">
+          <button class="dash-title" data-act="edit" data-tip="${escapeHtml(p.title)} · ${escapeHtml(p.filename)}">${postTitleHtml(p)}</button>
+          <span>${escapeHtml(sectionName(p.section))}</span>
+          <span class="post-state ${p.draft ? 'draft' : ''}">${t(p.draft ? 'posts.draft' : 'posts.published')}</span>
+          <span>${postDate(p)}</span><span>${p.words.toLocaleString()}</span>
+          <div class="dash-actions">
+            <button class="btn" data-act="open">${t('ui.open')} ↗</button>
+            <button class="icon-btn" data-act="more" aria-label="${t('ui.more')}" data-tip="${t('ui.more')}">•••</button>
+          </div>
+        </div>`).join('') || `<div class="muted empty-message">${t('ui.none')}</div>`);
   }
 
-  async function openPost(filename) {
-    if (state.dirty && !confirm('当前文章有未保存改动，确定切换吗？')) return;
+  function clearArticle() {
+    state.current = null;
+    setAiQuote(null);
+    ++state.openId;
+    markDirty(false);
+    $('title-input').value = '';
+    setEditorValue('');
+    $('preview-content').replaceChildren();
+    $('preview-banner').classList.add('hidden');
+    closePanels();
+  }
+
+  function setSelectValue(id, value) {
+    const select = $(id);
+    if (value && !Array.from(select.options).some(opt => opt.value === value)) {
+      select.add(new Option(value, value));
+    }
+    select.value = value;
+    syncCustomSelectLabel(select);
+  }
+
+  async function openPost(filename, refresh = false) {
+    if (state.saving || (!refresh && !canLeave())) return false;
+    const revision = state.revision;
+    const id = ++state.openId;
     const { post } = await api(`/api/posts/${encodeURIComponent(filename)}`);
+    if (id !== state.openId || state.revision !== revision) return false;
+    closeDrawer();
+    closePanels();
+    setAiQuote(null);
     state.current = post;
     const fm = post.frontmatter;
     $('title-input').value = fm.title || '';
-    $('meta-section').value = fm.section || 'blog';
+    setSelectValue('meta-section', fm.section || 'blog');
     $('meta-category').value = fm.category || '';
     $('meta-tags').value = (fm.tags || []).join(', ');
-    $('meta-cover').value = fm.cover || '';
+    setSelectValue('meta-cover', fm.cover || '');
     $('meta-description').value = fm.description || '';
     $('meta-math').checked = Boolean(fm.math);
     $('meta-sticky').checked = Number(fm.sticky) > 0;
-    $('meta-file-info').textContent = `文件：${post.filename} · /posts/${fm.abbrlink || ''}/`;
+    $('meta-file-info').textContent = post.filename + (fm.abbrlink ? ` · /posts/${fm.abbrlink}/` : '');
     setEditorValue(post.content || '');
-    $('status-state').textContent = fm.draft ? '草稿' : '已发布';
+    setSelectValue('article-state', fm.draft ? 'draft' : 'ready');
     markDirty(false);
     // 仅切换高亮状态，不重建 DOM，彻底避免切换文章时列表跳动
     const existingItems = $('post-list').querySelectorAll('.post-item');
     if (existingItems.length) {
       existingItems.forEach((el) => el.classList.toggle('is-active', el.dataset.filename === post.filename));
     } else {
-      renderEditorPostList(false);
+      renderEditorPostList();
     }
     updatePreview();
     syncAllCustomSelects();
-    setStatus(`已打开 ${post.filename}`);
+    renderStartPage();
+    return true;
   }
 
-  async function saveCurrent(mode) {
-    if (!state.current) return alert('请先新建或选择一篇文章');
+  async function saveCurrent() {
+    if (!state.current || state.saving || state.switching || $('text-dialog').open) return;
+    const draft = $('article-state').value === 'draft';
+    const mode = draft === state.current.frontmatter.draft ? 'keep' : draft ? 'draft' : 'publish';
+    const revision = state.revision;
+    const current = state.current;
     const fm = state.current.frontmatter || {};
     const tags = $('meta-tags').value.split(/[,，]+/).map((t) => t.trim()).filter(Boolean);
     const payload = {
@@ -943,54 +1049,71 @@
         title: $('title-input').value.trim(),
         section: $('meta-section').value,
         category: $('meta-category').value.trim() || '随笔',
-        topic: $('meta-category').value.trim() || '随笔',
+        topic: $('meta-category').value.trim() === fm.category ? fm.topic : $('meta-category').value.trim(),
         tags,
         cover: $('meta-cover').value,
-        banner: $('meta-cover').value,
+        banner: $('meta-cover').value === fm.cover ? fm.banner : $('meta-cover').value,
         description: $('meta-description').value.trim(),
         math: $('meta-math').checked,
-        sticky: $('meta-sticky').checked ? 10 : 0,
+        sticky: $('meta-sticky').checked ? fm.sticky || 10 : 0,
       },
       content: getEditorValue(),
       mode,
       touchUpdated: $('meta-touch-updated').checked,
     };
-    const { post } = await api(`/api/posts/${encodeURIComponent(state.current.filename)}`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
-    state.current = post;
-    markDirty(false);
-    $('status-state').textContent = post.frontmatter.draft ? '草稿 (draft: true)' : '已发布到本地仓库';
-    setStatus(`✅ 已${mode === 'draft' ? '保存草稿' : '发布到本地仓库'} (${new Date().toTimeString().slice(0, 8)})`);
-    await loadPosts(false);
+    state.saving = true;
+    $('save-post').disabled = true;
+    $('save-status').textContent = t('ui.saving');
+    try {
+      const { post } = await api(`/api/posts/${encodeURIComponent(current.filename)}`, {
+        method: 'PUT', body: JSON.stringify(payload),
+      });
+      if (state.current !== current) return;
+      state.current = post;
+      markDirty(revision !== state.revision);
+    } catch (err) {
+      markDirty();
+      $('save-status').textContent = t('ui.retry');
+      setStatus(err.message);
+      return;
+    } finally {
+      state.saving = false;
+      $('save-post').disabled = false;
+    }
+    await loadPosts().catch(err => setStatus(err.message));
     await refreshGitBadge();
   }
 
   async function createNewPost() {
-    const title = prompt('请输入新文章标题：');
+    if (!canLeave()) return;
+    const title = await askText(t('ui.postTitle'));
     if (!title || !title.trim()) return;
+    const workspace = state.workspaceDir;
+    const revision = state.revision;
     const { post } = await api('/api/posts', {
       method: 'POST',
       body: JSON.stringify({ title: title.trim(), section: 'blog', draft: true }),
     });
-    state.dirty = false;
+    if (workspace !== state.workspaceDir) return;
     await loadPosts(false);
-    await openPost(post.filename);
-    switchView('editor');
+    if (workspace !== state.workspaceDir || revision !== state.revision) return;
+    markDirty(false);
+    if (await openPost(post.filename)) switchView('editor');
     await refreshGitBadge();
   }
 
   // ---------- 图库中心 & 封面缩略图选择 ----------
   async function loadImages() {
+    const workspace = state.workspaceDir;
     const data = await api('/api/images');
+    if (workspace !== state.workspaceDir) return;
     state.images = data.images || [];
     state.imageDetails = data.details || [];
 
     const sel = $('meta-cover');
     const prev = sel.value;
-    sel.innerHTML = `<option value="">（无封面图）</option>` + state.images.map((img) => `<option value="${img}">${img}</option>`).join('');
-    if (prev) sel.value = prev;
+    sel.innerHTML = `<option value="">（无封面图）</option>` + state.images.map((img) => `<option value="${escapeHtml(img)}">${escapeHtml(img)}</option>`).join('');
+    setSelectValue('meta-cover', prev);
 
     const totalKB = state.imageDetails.reduce((s, i) => s + i.sizeKB, 0);
     const unusedCount = state.imageDetails.filter((i) => i.usedBy.length === 0).length;
@@ -1014,7 +1137,7 @@
             </div>
           </div>`;
       })
-      .join('');
+      .join('') || `<div class="muted empty-message">${t('ui.noImages')}</div>`;
 
     $('media-grid').querySelectorAll('[data-copy-md]').forEach((b) =>
       b.addEventListener('click', async () => {
@@ -1058,7 +1181,7 @@
         .join('');
     $('cover-picker-grid').querySelectorAll('[data-pick]').forEach((el) => {
       el.addEventListener('click', () => {
-        $('meta-cover').value = el.dataset.pick;
+        setSelectValue('meta-cover', el.dataset.pick);
         markDirty(true);
         updatePreview();
         $('cover-modal').classList.add('hidden');
@@ -1069,7 +1192,9 @@
 
   // ---------- 友链管理 ----------
   async function loadFriends() {
+    const workspace = state.workspaceDir;
     const data = await api('/api/friends');
+    if (workspace !== state.workspaceDir) return;
     state.friends = data.friends || [];
     $('friends-grid').innerHTML = state.friends
       .map((f, idx) => `
@@ -1082,7 +1207,7 @@
           </div>
           <button class="btn btn-danger" data-del-friend="${idx}">删除</button>
         </div>`)
-      .join('');
+      .join('') || `<div class="muted empty-message">${t('ui.noFriends')}</div>`;
 
     $('friends-grid').querySelectorAll('[data-del-friend]').forEach((b) =>
       b.addEventListener('click', async () => {
@@ -1097,7 +1222,9 @@
   // ---------- 发布与可视化 Git 审阅中心 ----------
   async function refreshGitBadge() {
     try {
+      const workspace = state.workspaceDir;
       const data = await api('/api/git/status');
+      if (workspace !== state.workspaceDir) return null;
       const count = (data.files || []).length;
       const badge = $('git-badge');
       badge.textContent = String(count);
@@ -1123,13 +1250,17 @@
   }
 
   async function viewFileDiff(filePath, staged) {
+    const workspace = state.workspaceDir;
+    $('git-diff-view').classList.remove('is-empty');
     state.selectedDiffFile = filePath;
     $('diff-title').textContent = `Diff 审阅：${filePath}`;
     $('git-diff-view').innerHTML = `<div class="muted" style="padding:16px;">加载差异中...</div>`;
     try {
       const { diff } = await api(`/api/git/diff?path=${encodeURIComponent(filePath)}&staged=${staged ? '1' : '0'}`);
+      if (workspace !== state.workspaceDir || state.selectedDiffFile !== filePath) return;
       $('git-diff-view').innerHTML = renderDiffHtml(diff);
     } catch (err) {
+      if (workspace !== state.workspaceDir || state.selectedDiffFile !== filePath) return;
       $('git-diff-view').innerHTML = `<div style="padding:16px;color:#fca5a5;">${escapeHtml(err.message)}</div>`;
     }
   }
@@ -1221,13 +1352,14 @@
             if (!confirm(`确认将当前分支（${selectedBranch || 'HEAD'}）推送到 ${selectedRemote}？`)) return;
             setStatus(`正在推送到 ${selectedRemote}...`);
             await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote: selectedRemote, branch: selectedBranch, pushTags: true }) });
-            setStatus(`推送成功 (${selectedRemote})`);
+            setStatus(`已推送 ${selectedBranch || 'HEAD'} → ${selectedRemote} · ${t('ui.deploy')}`);
             commitDetailCache.clear();
             await loadPublishCenter();
           } else if (action === 'branch') {
-            const name = prompt(`基于提交 ${hash.slice(0, 7)} 创建新分支，请输入分支名：`, `feat/${hash.slice(0, 7)}`);
+            const name = await askText(`基于提交 ${hash.slice(0, 7)} 创建新分支，请输入分支名：`, `feat/${hash.slice(0, 7)}`);
             if (!name || !name.trim()) return;
             await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim(), startPoint: hash }) });
+            await reloadAfterGitChange();
             setStatus(`已创建并切换到分支 ${name.trim()}`);
             commitDetailCache.clear();
             await loadPublishCenter();
@@ -1237,7 +1369,7 @@
             setStatus(`已安全回滚提交 ${hash.slice(0, 7)}`);
             commitDetailCache.clear();
             await loadPublishCenter();
-            await loadPosts(false);
+            await reloadAfterGitChange();
           } else if (action === 'reset') {
             if (!confirm(`确认将分支指针软重置到 ${hash.slice(0, 7)}？（之后提交的改动会保留在暂存区）`)) return;
             await api('/api/git/reset', { method: 'POST', body: JSON.stringify({ hash, mode: 'soft' }) });
@@ -1322,11 +1454,22 @@
   }
 
   async function loadPublishCenter() {
-    const [gitData, deployData] = await Promise.all([refreshGitBadge(), api('/api/deploy/config')]);
-    if (gitData) {
+    const workspace = state.workspaceDir;
+    const [gitData, deployData] = await Promise.all([refreshGitBadge(), api('/api/deploy/config').catch(() => null)]);
+    if (workspace !== state.workspaceDir) return;
+    const available = !!gitData?.available;
+    $('view-publish').classList.toggle('no-git', !available);
+    $('git-empty').classList.toggle('hidden', available);
+    $('git-empty-title').textContent = t(gitData?.uninitialized ? 'ui.git' : 'ui.gitError');
+    $('git-branch-info').textContent = t('ui.deploy');
+    if (available) {
       state.currentBranch = gitData.branch || 'main';
       state.branchesData = gitData.branches || { current: state.currentBranch, local: [], remote: [] };
-      $('git-branch-info').textContent = `当前分支：${gitData.branch} · 最新版本：${gitData.latest?.tag || '--'} · ${gitData.latest?.commit || ''}`;
+      const progress = [gitData.branch, `${t('ui.pending')} ${gitData.files.length}`];
+      if (gitData.ahead != null) progress.push(`${t('ui.ahead')} ${gitData.ahead}`);
+      if (gitData.latest?.tag && gitData.latest.tag !== '无标签') progress.push(gitData.latest.tag);
+      if (gitData.latest?.commit && gitData.latest.commit !== '无提交记录') progress.push(gitData.latest.commit);
+      $('git-branch-info').textContent = [...progress, t('ui.deploy')].join(' · ');
       if (!$('commit-msg-input').value.trim() && gitData.suggestedMessage) {
         $('commit-msg-input').value = gitData.suggestedMessage;
       }
@@ -1341,11 +1484,17 @@
           .map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`)
           .join('');
         bSel.innerHTML =
-          `<optgroup label="本地分支">${localOpts || '<option value="">无本地分支</option>'}</optgroup>` +
+          `<optgroup label="本地分支">${localOpts || `<option value="">${escapeHtml(state.currentBranch)}</option>`}</optgroup>` +
           (remoteOpts ? `<optgroup label="远程分支">${remoteOpts}</optgroup>` : '');
       }
 
       const files = gitData.files || [];
+      if (!files.some(f => f.path === state.selectedDiffFile)) {
+        state.selectedDiffFile = '';
+        $('diff-title').textContent = 'Diff';
+        $('git-diff-view').classList.add('is-empty');
+        $('git-diff-view').textContent = t('ui.diff');
+      }
       $('git-files-list').innerHTML = files.length
         ? files
             .map((f) => {
@@ -1359,7 +1508,7 @@
                 </div>`;
             })
             .join('')
-        : `<div class="muted" style="padding:24px;text-align:center;">工作区非常干净，暂无未提交改动</div>`;
+        : `<div class="muted" style="padding:24px;text-align:center;">${t('ui.clean')}</div>`;
 
       $('git-files-list').querySelectorAll('.git-file-item').forEach((row) => {
         row.addEventListener('click', (e) => {
@@ -1384,13 +1533,14 @@
           if (!confirm(`确定放弃对 ${btn.dataset.discard} 的修改吗？此操作不可恢复！`)) return;
           await api('/api/git/discard', { method: 'POST', body: JSON.stringify({ path: btn.dataset.discard }) });
           await loadPublishCenter();
-          await loadPosts(false);
+          await reloadAfterGitChange();
         });
       });
 
       renderGitTimeline(gitData.history || []);
     }
 
+    document.querySelector('#view-publish .deploy-grid').classList.toggle('hidden', !deployData);
     if (deployData) {
       $('toggle-vercel-json').checked = Boolean(deployData.hasVercelJson);
       $('toggle-gh-workflow').checked = Boolean(deployData.hasGithubWorkflow);
@@ -1399,6 +1549,7 @@
       if (rSel) {
         const prev = rSel.value;
         const remotes = deployData.remotes || [];
+        for (const id of ['git-fetch-btn', 'git-pull-btn', 'do-push-btn']) $(id).disabled = !remotes.length;
         rSel.innerHTML = remotes.length
           ? remotes.map((r) => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`).join('')
           : `<option value="origin">未绑定</option>`;
@@ -1834,7 +1985,6 @@
     const colorStyle = localStorage.getItem('hoshino-studio-color-style') || 'soft';
     const isDark = document.documentElement.classList.contains('dark');
     const pureBlack = isDark && localStorage.getItem('hoshino-studio-pure-black') === '1';
-    const isLiquid = (document.documentElement.dataset.material || 'liquid') === 'liquid';
     const hasBg = document.documentElement.classList.contains('has-custom-bg');
 
     const clean = seedHex.replace('#', '');
@@ -1844,7 +1994,7 @@
     const [h, s, l] = rgbToHsl(r, g, b);
     const hue = Math.round(h * 360);
 
-    // 1. 计算 Primary 强调色（严格对应 FlClash surfaces.md 4 种风格）
+    // 以用户选择的种子色生成强调色。
     let primaryHex = seedHex;
     let onPrimary = '#ffffff';
     if (colorStyle === 'monochrome') {
@@ -1853,25 +2003,43 @@
     } else if (colorStyle === 'soft') {
       primaryHex = hslToHex(h, Math.min(0.42, Math.max(0.18, s * 0.65)), isDark ? 0.64 : 0.45);
     } else {
-      // vivid / tinted: 保留 seed 原色，浅色保证白字可读，深色轻微提亮
+      // vivid / tinted 按亮暗主题限制明度范围。
       const clampedL = isDark ? Math.max(0.56, Math.min(0.70, l + 0.08)) : Math.max(0.36, Math.min(0.52, l));
       primaryHex = hslToHex(h, Math.max(0.22, s), clampedL);
     }
 
     // 2. 计算 FlClash 4 层表面色调（chrome / page / card / block / inset）
     const surfSat = colorStyle === 'tinted' ? (isDark ? 16 : 12) : colorStyle === 'monochrome' ? 0 : (isDark ? 6 : 4);
-    const alphaPage = hasBg ? (isLiquid ? 0.24 : 0.42) : isLiquid ? 0.36 : 0.88;
-    const alphaChrome = hasBg ? (isLiquid ? 0.46 : 0.66) : isLiquid ? 0.50 : 0.88;
-    const alphaCard = hasBg ? (isLiquid ? 0.52 : 0.74) : isLiquid ? 0.56 : 0.94;
-    const alphaBlock = hasBg ? (isLiquid ? 0.44 : 0.64) : isLiquid ? 0.46 : 0.90;
-    const alphaInset = hasBg ? (isLiquid ? 0.48 : 0.68) : isLiquid ? 0.50 : 0.92;
+    const alphaPage = hasBg ? 0.82 : 1;
+    const alphaChrome = hasBg ? 0.90 : 1;
+    const alphaCard = hasBg ? 0.95 : 1;
+    const alphaBlock = hasBg ? 0.94 : 1;
+    const alphaInset = hasBg ? 0.92 : 1;
+    if (colorStyle === 'soft' && seedHex.toLowerCase() === '#3b82f6') {
+      primaryHex = isDark ? '#91baff' : '#235fcb';
+      onPrimary = isDark ? '#10284d' : '#ffffff';
+    } else {
+      const linear = primaryHex.slice(1).match(/../g).map(pair => {
+        const v = parseInt(pair, 16) / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+      onPrimary = luminance > 0.18 ? '#000000' : '#ffffff';
+    }
 
     const root = document.documentElement.style;
     root.setProperty('--studio-accent', primaryHex);
     root.setProperty('--studio-on-accent', onPrimary);
     root.setProperty('--studio-accent-soft', hexToRgba(primaryHex, isDark ? 0.18 : 0.13));
 
-    if (!isDark) {
+    if (colorStyle === 'soft' && !pureBlack) {
+      const palette = isDark ? ['#111316', '#1b1d21', '#24262a', '#303339'] : ['#eff0f3', '#e6e8ec', '#fbfbfd', '#edeff3'];
+      root.setProperty('--fl-page', hexToRgba(palette[0], alphaPage));
+      root.setProperty('--fl-chrome', hexToRgba(palette[1], alphaChrome));
+      root.setProperty('--fl-card', hexToRgba(palette[2], alphaCard));
+      root.setProperty('--fl-block', hexToRgba(palette[3], alphaBlock));
+      root.setProperty('--fl-inset', hexToRgba(isDark ? '#404348' : '#dfe3ea', alphaInset));
+    } else if (!isDark) {
       // FlClash light: page tone 94, card tone 98 (paper, not glaring #fff), chrome tone 90, block tone 94, inset tone 90
       root.setProperty('--fl-page', `hsla(${hue}, ${surfSat}%, 94%, ${alphaPage})`);
       root.setProperty('--fl-chrome', `hsla(${hue}, ${surfSat}%, 90.5%, ${alphaChrome})`);
@@ -1992,7 +2160,7 @@
       if (miniBg) { miniBg.style.backgroundImage = `url("${dataUrl}")`; miniBg.classList.add('has-bg'); }
       document.documentElement.classList.add('has-custom-bg');
       $('setting-bg-opacity-row')?.classList.remove('hidden');
-      if ($('setting-bg-status')) $('setting-bg-status').textContent = '已启用自定义背景（清晰背景 + 部件独立磨砂与阴影）';
+      if ($('setting-bg-status')) $('setting-bg-status').textContent = '已启用自定义背景';
     } else {
       layer.style.backgroundImage = '';
       layer.classList.remove('has-bg');
@@ -2072,6 +2240,7 @@
     const entry = customSelectRegistry.get(selectEl);
     if (!entry) return;
     const opt = selectEl.options[selectEl.selectedIndex];
+    entry.wrap.dataset.value = selectEl.value;
     entry.labelEl.textContent = opt ? opt.textContent : '请选择';
   }
 
@@ -2088,6 +2257,8 @@
 
     const trigger = document.createElement('button');
     trigger.type = 'button';
+    if (selectEl.id === 'article-state') trigger.dataset.tip = t('ui.folderState');
+    if (selectEl.hasAttribute('aria-label')) trigger.setAttribute('aria-label', selectEl.getAttribute('aria-label'));
     trigger.className = 'cselect-trigger';
     trigger.innerHTML = `<span class="cselect-label"></span><svg class="cselect-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
 
@@ -2122,7 +2293,8 @@
         item.addEventListener('click', () => {
           selectEl.value = opt.value;
           syncCustomSelectLabel(selectEl);
-          closeFloatingMenu();
+          closeFloatingMenu(true);
+          selectEl.dispatchEvent(new Event('input', { bubbles: true }));
           selectEl.dispatchEvent(new Event('change', { bubbles: true }));
         });
         menu.appendChild(item);
@@ -2140,12 +2312,7 @@
         }
       });
 
-      document.body.appendChild(menu);
-      const mh = menu.offsetHeight || 160;
-      const mw = menu.offsetWidth || rect.width;
-      menu.style.left = `${Math.min(window.innerWidth - mw - 10, Math.max(10, rect.left))}px`;
-      menu.style.top = `${rect.bottom + mh + 10 > window.innerHeight ? Math.max(10, rect.top - mh - 6) : rect.bottom + 6}px`;
-      activeFloatingMenu = menu;
+      showMenu(menu, trigger, false, 280);
     });
 
     selectEl.addEventListener('change', () => syncCustomSelectLabel(selectEl));
@@ -2155,26 +2322,7 @@
     document.querySelectorAll('select').forEach(enhanceSelectElement);
   }
 
-  // ---------- Apple 液态玻璃鼠标靠近反光追踪（仅限顶层卡片，极致流畅） ----------
-  function initLiquidGlassSheen() {
-    let rafId = 0;
-    let lastEvent = null;
-    document.addEventListener('pointermove', (e) => {
-      if (document.documentElement.dataset.material !== 'liquid') return;
-      lastEvent = e;
-      if (rafId) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = 0;
-        const target = lastEvent?.target?.closest?.('.card, .settings-group');
-        if (!target) return;
-        const r = target.getBoundingClientRect();
-        target.style.setProperty('--mx', `${Math.round(lastEvent.clientX - r.left)}px`);
-        target.style.setProperty('--my', `${Math.round(lastEvent.clientY - r.top)}px`);
-      });
-    }, { passive: true });
-  }
-
-  // ---------- FlClash 风格深灰圆角胶囊 Tooltip ----------
+  // 统一显示悬浮提示，避免原生提示重复出现。
   function initCustomTooltips() {
     const tipEl = document.createElement('div');
     tipEl.className = 'fl-tooltip';
@@ -2231,7 +2379,6 @@
       state.activeWorkspaceId = data.activeWorkspaceId || '';
     } catch {}
 
-    const rect = anchorEl.getBoundingClientRect();
     const menu = document.createElement('div');
     menu.className = 'floating-menu ws-dropdown-menu';
 
@@ -2277,26 +2424,14 @@
         </span>
       </button>`;
 
-    document.body.appendChild(menu);
-    menu.style.left = `${Math.min(window.innerWidth - menu.offsetWidth - 10, Math.max(10, rect.left))}px`;
-    menu.style.top = `${rect.bottom + 6}px`;
-    activeFloatingMenu = menu;
+    showMenu(menu, anchorEl);
 
     menu.querySelectorAll('[data-ws-drop-pick]').forEach((row) => {
       row.addEventListener('click', async (e) => {
         if (e.target.closest('button')) return;
         const id = row.dataset.wsDropPick;
         closeFloatingMenu();
-        if (id === state.activeWorkspaceId) return;
-        if (state.dirty && !confirm('当前文章有未保存改动，确定切换工作区吗？')) return;
-        await api('/api/workspaces/activate', { method: 'POST', body: JSON.stringify({ id }) });
-        state.current = null;
-        state.dirty = false;
-        commitDetailCache.clear();
-        const link = document.querySelector('link[href^="/api/blog-styles.css"]');
-        if (link) link.href = `/api/blog-styles.css?t=${Date.now()}`;
-        await loadWorkbenchData();
-        if (state.activeView === 'settings') await renderSettingsWorkspaces();
+        await changeWorkspace(id);
       });
     });
 
@@ -2306,7 +2441,7 @@
         const id = btn.dataset.wsDropRename;
         const target = state.workspaces.find((w) => w.id === id);
         closeFloatingMenu();
-        const name = prompt('请输入新的工作区名称：', target?.name || '');
+        const name = await askText('请输入新的工作区名称：', target?.name || '');
         if (!name || !name.trim()) return;
         await api('/api/workspaces/rename', { method: 'POST', body: JSON.stringify({ id, name: name.trim() }) });
         const meta = await api('/api/meta');
@@ -2329,8 +2464,8 @@
         const id = btn.dataset.wsDropRemove;
         closeFloatingMenu();
         if (!confirm('仅从列表中移除该工作区，不会删除磁盘文件，确认继续？')) return;
+        if (id === state.activeWorkspaceId && !canLeave()) return;
         await api(`/api/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
-        state.current = null;
         await loadWorkbenchData();
         if (state.activeView === 'settings') await renderSettingsWorkspaces();
       });
@@ -2338,19 +2473,133 @@
 
     menu.querySelector('#ws-drop-add-btn')?.addEventListener('click', async () => {
       closeFloatingMenu();
-      if (state.dirty && !confirm('当前文章有未保存改动，确定添加并切换工作区吗？')) return;
-      const picked = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : prompt('请输入本地博客目录路径：');
-      if (!picked) return;
-      await api('/api/workspace', { method: 'POST', body: JSON.stringify({ dir: picked }) });
-      state.current = null;
-      state.dirty = false;
-      commitDetailCache.clear();
-      const link = document.querySelector('link[href^="/api/blog-styles.css"]');
-      if (link) link.href = `/api/blog-styles.css?t=${Date.now()}`;
+      await changeWorkspace();
+    });
+  }
+
+  async function changeWorkspace(id) {
+    if (state.switching || (id && id === state.activeWorkspaceId) || !canLeave()) return;
+    state.switching = true;
+    document.body.inert = true;
+    try {
+      if (id) {
+        await api('/api/workspaces/activate', { method: 'POST', body: JSON.stringify({ id }) });
+      } else {
+        const dir = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : await askText(t('ui.pick'));
+        if (!dir) return;
+        await api('/api/workspace', { method: 'POST', body: JSON.stringify({ dir }) });
+      }
       await loadWorkbenchData();
       if (state.activeView === 'settings') await renderSettingsWorkspaces();
-      setStatus(`已切换工作区：${picked}`);
+    } catch (err) { setStatus(err.message); }
+    finally {
+      state.switching = false;
+      document.body.inert = false;
+    }
+  }
+
+  function renderStartPage() {
+    const empty = !state.workspaceValid || (!state.current && !state.posts.length);
+    $('view-editor').classList.toggle('is-empty', empty);
+    $('start-page').classList.toggle('hidden', !empty);
+    for (const btn of document.querySelectorAll('.rail-btn')) {
+      btn.disabled = !state.workspaceValid && !['editor', 'ai', 'settings'].includes(btn.dataset.view);
+    }
+    if (!empty) return;
+    $('start-title').textContent = t(state.workspaceValid ? 'ui.empty' : state.workspaceDir ? 'ui.invalid' : 'ui.welcome');
+    $('start-help').textContent = state.workspaceValid ? state.workspaceDir : t('ui.help');
+    $('start-action').textContent = t(state.workspaceValid ? 'ui.first' : 'ui.pick');
+    const host = $('recent-workspaces');
+    host.replaceChildren();
+    if (state.workspaceValid) return;
+    for (const w of state.workspaces.filter(w => w.valid && w.id !== state.activeWorkspaceId)) {
+      if (!host.children.length) host.textContent = t('ui.recent');
+      const button = document.createElement('button');
+      button.className = 'btn btn-soft';
+      button.textContent = w.name;
+      button.dataset.tip = w.dir;
+      button.onclick = () => changeWorkspace(w.id);
+      host.append(button);
+    }
+  }
+
+  const materialKey = 'hoshino-studio-material';
+  const reduceEffects = matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active)');
+
+  // 仅在浮层内移动时更新，鼠标离开后恢复左上方的静态光源。
+  function trackGlass(surface) {
+    let frame = 0;
+    let x, y;
+    const clear = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      for (const name of ['--light-x', '--light-y', '--rim-x', '--rim-y']) surface.style.removeProperty(name);
+    };
+    surface.addEventListener('pointerleave', clear);
+    surface.addEventListener('pointercancel', clear);
+    surface.addEventListener('pointermove', (event) => {
+      if (document.documentElement.dataset.material === 'frosted' || reduceEffects.matches || event.pointerType === 'touch') return;
+      x = event.clientX;
+      y = event.clientY;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const rect = surface.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const u = (x - rect.left) / rect.width;
+        const v = (y - rect.top) / rect.height;
+        surface.style.setProperty('--light-x', (u * 100).toFixed(1) + '%');
+        surface.style.setProperty('--light-y', (v * 100).toFixed(1) + '%');
+        surface.style.setProperty('--rim-x', ((0.5 - u) * 4).toFixed(1) + 'px');
+        surface.style.setProperty('--rim-y', ((0.5 - v) * 4).toFixed(1) + 'px');
+      });
     });
+  }
+
+  function syncMaterial() {
+    const material = document.documentElement.dataset.material;
+    document.querySelectorAll('[data-set-material]').forEach((button) => {
+      const selected = button.dataset.setMaterial === material;
+      button.classList.toggle('is-active', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+    $('material-description').textContent = t(`settings.${material}Hint`);
+  }
+
+  async function saveMaterial(material) {
+    localStorage.setItem(materialKey, material);
+    if (!window.hoshinoDesktop?.setMaterial) return;
+    const saved = await window.hoshinoDesktop.setMaterial(material).catch(() => false);
+    if (!saved) setStatus(t('settings.materialError'));
+  }
+
+  function initMaterials() {
+    document.querySelectorAll('.glass-surface').forEach(trackGlass);
+    document.querySelectorAll('.sample-menu [data-icon]').forEach(el => {
+      el.innerHTML = postActionIcon(el.dataset.icon);
+    });
+    let userSelected = false;
+    document.querySelectorAll('[data-set-material]').forEach(button => {
+      button.addEventListener('click', () => {
+        userSelected = true;
+        document.documentElement.dataset.material = button.dataset.setMaterial;
+        syncMaterial();
+        saveMaterial(button.dataset.setMaterial);
+      });
+    });
+    syncMaterial();
+    // 同一次启动仍可使用本地缓存；换端口后优先恢复桌面配置。
+    window.hoshinoDesktop?.getWindowState?.().then(st => {
+      syncPinButton(st?.alwaysOnTop);
+      if (userSelected) return;
+      if (st?.material) {
+        document.documentElement.dataset.material = st.material;
+        localStorage.setItem(materialKey, st.material);
+        syncMaterial();
+      } else if (localStorage.getItem(materialKey)) {
+        saveMaterial(document.documentElement.dataset.material);
+      }
+    }).catch(() => {});
   }
 
   function syncThemeIcons() {
@@ -2358,10 +2607,6 @@
     if ($('theme-btn')) $('theme-btn').innerHTML = isDark ? ICON_SVG.sun : ICON_SVG.moon;
     document.querySelectorAll('[data-set-theme]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.setTheme === (isDark ? 'dark' : 'light'));
-    });
-    const mat = document.documentElement.dataset.material || 'liquid';
-    document.querySelectorAll('[data-set-material]').forEach((b) => {
-      b.classList.toggle('is-active', b.dataset.setMaterial === mat);
     });
     applyFlClashColorScheme();
   }
@@ -2381,6 +2626,7 @@
     split.classList.add(`mode-${mode}`);
     document.querySelectorAll('[data-editor-mode]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.editorMode === mode);
+      b.setAttribute('aria-pressed', String(b.dataset.editorMode === mode));
     });
     localStorage.setItem('hoshino-studio-editor-mode', mode);
     if (cmEditor) setTimeout(() => cmEditor.refresh(), 20);
@@ -2459,21 +2705,13 @@
 
     host.querySelectorAll('[data-ws-activate]').forEach((b) =>
       b.addEventListener('click', async () => {
-        if (state.dirty && !confirm('当前文章有未保存改动，确定切换工作区吗？')) return;
-        await api('/api/workspaces/activate', { method: 'POST', body: JSON.stringify({ id: b.dataset.wsActivate }) });
-        state.current = null;
-        state.dirty = false;
-        commitDetailCache.clear();
-        const link = document.querySelector('link[href^="/api/blog-styles.css"]');
-        if (link) link.href = `/api/blog-styles.css?t=${Date.now()}`;
-        await loadWorkbenchData();
-        await renderSettingsWorkspaces();
+        await changeWorkspace(b.dataset.wsActivate);
       })
     );
     host.querySelectorAll('[data-ws-rename]').forEach((b) =>
       b.addEventListener('click', async () => {
         const target = state.workspaces.find((w) => w.id === b.dataset.wsRename);
-        const name = prompt('请输入新的工作区名称：', target?.name || '');
+        const name = await askText('请输入新的工作区名称：', target?.name || '');
         if (!name || !name.trim()) return;
         await api('/api/workspaces/rename', { method: 'POST', body: JSON.stringify({ id: b.dataset.wsRename, name: name.trim() }) });
         await renderSettingsWorkspaces();
@@ -2487,6 +2725,7 @@
     host.querySelectorAll('[data-ws-remove]').forEach((b) =>
       b.addEventListener('click', async () => {
         if (!confirm('仅从列表中移除该工作区，不会删除磁盘文件，确认继续？')) return;
+        if (b.dataset.wsRemove === state.activeWorkspaceId && !canLeave()) return;
         await api(`/api/workspaces/${encodeURIComponent(b.dataset.wsRemove)}`, { method: 'DELETE' });
         await loadWorkbenchData();
         await renderSettingsWorkspaces();
@@ -2501,45 +2740,85 @@
     await Promise.all([renderSettingsWorkspaces(), loadAiEnvStatus()]);
   }
 
-  // ---------- 绑定事件 ----------
+  function closeDrawer() {
+    $('view-editor').classList.remove('drawer-open');
+  }
+
+  function syncLayout() {
+    const collapsed = innerWidth < 1280 || localStorage.getItem('hoshino-studio-rail-collapsed') === '1';
+    $('nav-rail').classList.toggle('is-collapsed', collapsed);
+    $('nav-rail').classList.remove('is-hover-open');
+    $('rail-toggle-btn').dataset.tip = collapsed ? '展开' : '收起';
+    $('view-editor').classList.toggle('list-closed', localStorage.getItem('hoshino-studio-list-closed') === '1');
+    closeDrawer();
+    updateRailIndicator();
+  }
+
   function bindEvents() {
-    document.querySelectorAll('.rail-btn').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
-    $('rail-toggle-btn')?.addEventListener('click', () => {
-      const rail = $('nav-rail');
+    const rail = $('nav-rail');
+    let hoverTimer;
+    document.querySelectorAll('.rail-btn').forEach((b) => b.addEventListener('click', () => {
+      clearTimeout(hoverTimer);
+      switchView(b.dataset.view);
+    }));
+    $('rail-toggle-btn').addEventListener('click', () => {
+      clearTimeout(hoverTimer);
+      if (innerWidth < 1280) return rail.classList.toggle('is-hover-open');
+      localStorage.setItem('hoshino-studio-rail-collapsed', rail.classList.contains('is-collapsed') ? '0' : '1');
+      syncLayout();
+    });
+    rail.addEventListener('mouseenter', () => {
+      clearTimeout(hoverTimer);
+      if (rail.classList.contains('is-collapsed')) hoverTimer = setTimeout(() => rail.classList.add('is-hover-open'), 230);
+    });
+    rail.addEventListener('mouseleave', () => {
+      clearTimeout(hoverTimer);
       rail.classList.remove('is-hover-open');
-      const collapsed = rail.classList.toggle('is-collapsed');
-      localStorage.setItem('hoshino-studio-rail-collapsed', collapsed ? '1' : '0');
-      $('rail-toggle-btn').setAttribute('data-tip', collapsed ? '展开' : '收起');
-      setTimeout(updateRailIndicator, 280);
     });
-
-    // 导航栏折叠时鼠标悬停平滑短暂展开，离开平滑收回
-    let railHoverTimer = null;
-    $('nav-rail')?.addEventListener('mouseenter', () => {
-      const rail = $('nav-rail');
-      if (!rail.classList.contains('is-collapsed')) return;
-      clearTimeout(railHoverTimer);
-      railHoverTimer = setTimeout(() => {
-        if (rail.classList.contains('is-collapsed')) rail.classList.add('is-hover-open');
-      }, 150);
+    $('article-toggle').addEventListener('click', () => {
+      if (innerWidth < 1160) return $('view-editor').classList.toggle('drawer-open');
+      const closed = $('view-editor').classList.toggle('list-closed');
+      localStorage.setItem('hoshino-studio-list-closed', closed ? '1' : '0');
     });
-    $('nav-rail')?.addEventListener('mouseleave', () => {
-      const rail = $('nav-rail');
-      clearTimeout(railHoverTimer);
-      railHoverTimer = setTimeout(() => {
-        rail.classList.remove('is-hover-open');
-      }, 220);
+    new ResizeObserver(() => cmEditor?.refresh()).observe($('editor-pane'));
+    for (const [id, trigger] of Object.entries(panels)) {
+      document.body.append($(id));
+      $(trigger).addEventListener('click', () => togglePanel(id));
+    }
+    document.addEventListener('click', e => {
+      if (e.target.closest('.floating-menu')) return;
+      if (!menuAnchor?.contains(e.target)) closeFloatingMenu();
+      if (!e.target.closest('#sidebar, #article-toggle')) closeDrawer();
+      if (!e.target.closest('#meta-panel, #toggle-meta-btn, #component-menu-btn, #component-popover, #cover-modal')) closePanels();
+    }, true);
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || $('text-dialog').open) return;
+      clearTimeout(hoverTimer);
+      if (activeFloatingMenu) return closeFloatingMenu(true);
+      if (!$('slash-menu').classList.contains('hidden')) return closeSlashMenu();
+      if (!$('cover-modal').classList.contains('hidden')) {
+        $('cover-modal').classList.add('hidden');
+        return $('open-cover-picker').focus();
+      }
+      closePanels(true);
+      if ($('view-editor').classList.contains('drawer-open')) $('article-toggle').focus();
+      closeDrawer();
+      rail.classList.remove('is-hover-open');
     });
-
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('.floating-menu') && !e.target.closest('.cselect-trigger') && !e.target.closest('.split-open-caret') && !e.target.closest('#workspace-pick-btn')) {
-        closeFloatingMenu();
+    window.addEventListener('resize', () => {
+      closeFloatingMenu();
+      closeSlashMenu();
+      syncLayout();
+      for (const [id, trigger] of Object.entries(panels)) {
+        if (!$(id).classList.contains('hidden')) placePopup($(id), $(trigger), id === 'meta-panel');
       }
     });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeFloatingMenu();
+    document.addEventListener('scroll', e => {
+      if (activeFloatingMenu && e.target.contains(menuAnchor)) closeFloatingMenu();
+    }, true);
+    window.addEventListener('beforeunload', e => {
+      if (state.dirty || state.saving) e.returnValue = false;
     });
-    window.addEventListener('resize', updateRailIndicator);
 
     // 自绘悬浮窗口控制按钮
     $('win-min-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowMinimize?.());
@@ -2556,7 +2835,6 @@
       syncPinButton(st.alwaysOnTop);
     });
 
-    $('toggle-meta-btn').addEventListener('click', () => $('meta-panel').classList.toggle('hidden'));
     $('open-cover-picker').addEventListener('click', openCoverPicker);
     $('close-cover-modal').addEventListener('click', () => $('cover-modal').classList.add('hidden'));
 
@@ -2565,6 +2843,7 @@
       b.addEventListener('click', () => setEditorMode(b.dataset.editorMode));
     });
 
+    $('preview-mode-btn').innerHTML = ICON_SVG.desktop;
     $('preview-mode-btn').addEventListener('click', () => {
       const m = $('preview-wrapper').classList.toggle('mobile-view');
       $('preview-mode-btn').innerHTML = m ? ICON_SVG.mobile : ICON_SVG.desktop;
@@ -2586,7 +2865,7 @@
       if ($('editor-sort-dir')) $('editor-sort-dir').textContent = desc ? '↓' : '↑';
       if ($('dash-sort-dir')) $('dash-sort-dir').textContent = desc ? '↓' : '↑';
       syncAllCustomSelects();
-      renderEditorPostList(true);
+      renderEditorPostList();
       if (state.activeView === 'posts') renderPostsDashboard();
     };
     $('editor-post-sort')?.addEventListener('change', (e) => applySortChange(e.target.value, state.sortDesc));
@@ -2594,22 +2873,27 @@
     $('editor-sort-dir')?.addEventListener('click', () => applySortChange(state.sortBy, !state.sortDesc));
     $('dash-sort-dir')?.addEventListener('click', () => applySortChange(state.sortBy, !state.sortDesc));
 
-    $('new-post-btn').addEventListener('click', createNewPost);
-    $('dash-new-post-btn').addEventListener('click', createNewPost);
+    const create = () => createNewPost().catch(err => setStatus(err.message));
+    $('start-action').onclick = () => state.workspaceValid ? create() : changeWorkspace();
+    $('new-post-btn').onclick = $('dash-new-post-btn').onclick = create;
+    $('dialog-cancel').onclick = () => $('text-dialog').close();
     $('search-posts').addEventListener('input', renderEditorPostList);
-    $('save-draft-btn').addEventListener('click', () => saveCurrent('draft'));
-    $('publish-local-btn').addEventListener('click', () => saveCurrent('publish'));
+    $('save-post').onclick = saveCurrent;
+    $('article-state').onchange = () => markDirty();
+    $('post-list').onclick = e => {
+      const file = e.target.closest('[data-filename]')?.dataset.filename;
+      if (!file) return;
+      if (file === state.current?.filename) return closeDrawer();
+      openPost(file).catch(err => setStatus(err.message));
+    };
+    $('git-return').onclick = () => switchView('editor');
+    $('git-switch').onclick = () => openWorkspaceDropdown($('git-switch'));
 
     ['title-input', 'meta-section', 'meta-category', 'meta-tags', 'meta-cover', 'meta-description', 'meta-math', 'meta-sticky'].forEach((id) => {
       $(id).addEventListener('input', () => { markDirty(true); updatePreview(); });
     });
     // 组件下拉面板与可视化卡片弹窗事件
-    $('component-menu-btn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      $('component-popover').classList.toggle('hidden');
-    });
     document.addEventListener('click', (e) => {
-      if (!e.target.closest('.component-menu-wrap')) $('component-popover').classList.add('hidden');
       if (!e.target.closest('#slash-menu')) closeSlashMenu();
       if (!e.target.closest('#selection-bubble') && !e.target.closest('.CodeMirror') && !e.target.closest('#preview-content')) {
         hideSelectionBubble();
@@ -2705,14 +2989,14 @@
       btn.addEventListener('click', () => {
         const fn = SNIPPETS[btn.dataset.snippet];
         if (!fn) return;
-        $('component-popover').classList.add('hidden');
+        closePanels();
         insertAtCursor(fn(getEditorSelection()));
       });
     });
 
     document.querySelectorAll('[data-builder]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        $('component-popover').classList.add('hidden');
+        closePanels();
         openCardBuilder(btn.dataset.builder);
       });
     });
@@ -2757,18 +3041,21 @@
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && state.activeView === 'editor') {
         e.preventDefault();
-        saveCurrent('keep');
+        saveCurrent();
       }
     });
 
     // 文章总览筛选
-    $('dash-filter-bar').querySelectorAll('.filter-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        state.dashFilter = chip.dataset.filter;
-        $('dash-filter-bar').querySelectorAll('.filter-chip').forEach((c) => c.classList.toggle('is-active', c === chip));
-        renderPostsDashboard();
-      });
-    });
+    $('dash-search').oninput = renderPostsDashboard;
+    $('dash-status').onchange = $('dash-section').onchange = renderPostsDashboard;
+    $('dash-posts-grid').onclick = e => {
+      const action = e.target.closest('[data-act]');
+      if (!action) return;
+      const post = state.posts.find(p => p.filename === action.closest('[data-file]').dataset.file);
+      if (!post) return;
+      if (action.dataset.act === 'more') openMore(action, post);
+      else postAction(action.dataset.act, post).catch(err => setStatus(err.message));
+    };
 
     // 友链表单
     $('friend-form').addEventListener('submit', async (e) => {
@@ -2805,7 +3092,7 @@
         state.expandedCommitHash = null;
         setStatus(`已切换到分支 ${target}`);
         await loadPublishCenter();
-        await loadPosts(false);
+        await reloadAfterGitChange();
       } catch (err) {
         alert(err.message);
         await loadPublishCenter();
@@ -2813,7 +3100,7 @@
     });
 
     $('new-branch-btn')?.addEventListener('click', async () => {
-      const name = prompt('请输入新分支名称（例如 feat/new-theme）：');
+      const name = await askText('请输入新分支名称（例如 feat/new-theme）：');
       if (!name || !name.trim()) return;
       try {
         await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim() }) });
@@ -2826,7 +3113,7 @@
     $('delete-branch-btn')?.addEventListener('click', async () => {
       const others = (state.branchesData?.local || []).filter((b) => !b.isCurrent).map((b) => b.name);
       if (!others.length) return alert('当前没有其他可删除的本地分支');
-      const target = prompt(`可删除的本地分支：${others.join(', ')}\n请输入要删除的分支名：`, others[0]);
+      const target = await askText(`可删除的本地分支：${others.join(', ')}\n请输入要删除的分支名：`, others[0]);
       if (!target || !target.trim()) return;
       if (!confirm(`确定删除本地分支「${target.trim()}」吗？`)) return;
       try {
@@ -2859,7 +3146,7 @@
         commitDetailCache.clear();
         setStatus(`Pull ${remote} 完成`);
         await loadPublishCenter();
-        await loadPosts(false);
+        await reloadAfterGitChange();
       } catch (err) { alert(err.message); }
       finally { btn.disabled = false; }
     });
@@ -2895,10 +3182,15 @@
     });
     $('run-build-btn').addEventListener('click', async () => {
       const log = $('build-log');
+      const workspace = state.workspaceDir;
       log.classList.remove('hidden');
       log.textContent = '正在运行 astro build 检查...';
-      const res = await api('/api/git/build', { method: 'POST' });
-      log.textContent = (res.ok ? '✅ 构建检查通过！\n\n' : '❌ 构建失败：\n\n') + res.output;
+      try {
+        const res = await api('/api/git/build', { method: 'POST' });
+        if (workspace === state.workspaceDir) log.textContent = (res.ok ? '构建检查通过\n\n' : '构建失败\n\n') + res.output;
+      } catch (err) {
+        if (workspace === state.workspaceDir) log.textContent = err.message;
+      }
     });
     $('start-preview-btn').addEventListener('click', async () => {
       const btn = $('start-preview-btn');
@@ -2939,7 +3231,7 @@
         $('commit-tag-input').value = '';
         commitDetailCache.clear();
         state.expandedCommitHash = null;
-        setStatus(`提交成功${res.tagCreated ? ` (已打标签 ${res.tagCreated})` : ''}`);
+        setStatus(`已提交到 ${state.currentBranch}${res.tagCreated ? ` (已打标签 ${res.tagCreated})` : ''}`);
         await loadPublishCenter();
       } catch (err) { alert(err.message); }
     });
@@ -2950,7 +3242,7 @@
       setStatus(`正在推送到 ${remote}...`);
       try {
         await api('/api/git/push', { method: 'POST', body: JSON.stringify({ remote, branch, pushTags: true }) });
-        setStatus(`推送成功！远程仓库 (${remote}) 已更新`);
+        setStatus(`已推送 ${branch || 'HEAD'} → ${remote} · ${t('ui.deploy')}`);
         commitDetailCache.clear();
         await loadPublishCenter();
       } catch (err) {
@@ -3041,18 +3333,18 @@
     });
 
     // 设置页交互
-    $('settings-add-ws-btn')?.addEventListener('click', async () => {
-      const picked = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : prompt('请输入本地博客目录路径：');
-      if (!picked) return;
-      await api('/api/workspace', { method: 'POST', body: JSON.stringify({ dir: picked }) });
-      state.current = null;
-      state.dirty = false;
-      await loadWorkbenchData();
-      await renderSettingsWorkspaces();
-    });
+    $('settings-add-ws-btn')?.addEventListener('click', () => changeWorkspace());
 
     $('setting-lang')?.addEventListener('change', (e) => {
       window.hoshinoI18n?.setLang(e.target.value);
+      syncMaterial();
+      syncAllCustomSelects();
+      renderStartPage();
+      if (!state.workspaceDir) $('workspace-name').textContent = t('top.workspace');
+      $('article-state').nextElementSibling.dataset.tip = t('ui.folderState');
+      $('status-words').textContent = `${countWords(getEditorValue())} ${t('ui.wordUnit')}`;
+      renderEditorPostList();
+      $('save-status').textContent = t(state.dirty ? 'ui.unsaved' : 'ui.saved');
     });
 
     document.querySelectorAll('[data-set-theme]').forEach((b) =>
@@ -3077,15 +3369,6 @@
       b.addEventListener('click', () => {
         localStorage.setItem('hoshino-studio-color-style', b.dataset.colorStyle);
         applyFlClashColorScheme();
-      })
-    );
-
-    document.querySelectorAll('[data-set-material]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const mat = b.dataset.setMaterial;
-        document.documentElement.dataset.material = mat;
-        localStorage.setItem('hoshino-studio-material', mat);
-        syncThemeIcons();
       })
     );
 
@@ -3142,30 +3425,63 @@
       api('/api/meta'),
       api('/api/posts').catch(() => null),
     ]);
-    $('ver-badge').textContent = `v${meta.version}`;
+    if (state.workspaceDir !== meta.workspaceDir) {
+      clearArticle();
+      state.posts = [];
+      state.images = [];
+      state.imageDetails = [];
+      state.selectedDiffFile = '';
+      state.postScroll = 0;
+      $('search-posts').value = $('dash-search').value = '';
+      setSelectValue('dash-section', 'all');
+      setSelectValue('dash-status', 'all');
+      $('meta-cover').replaceChildren(new Option('—', ''));
+      $('commit-msg-input').value = $('commit-tag-input').value = '';
+      $('build-log').classList.add('hidden');
+      $('build-log').textContent = '';
+      $('friends-grid').replaceChildren();
+      $('media-grid').replaceChildren();
+      $('view-publish').classList.add('no-git');
+      $('git-empty').classList.add('hidden');
+      $('view-publish').querySelector('.deploy-grid').classList.add('hidden');
+      $('git-branch-info').textContent = '';
+      $('view-posts').scrollTop = 0;
+      $('git-badge').classList.add('hidden');
+      commitDetailCache.clear();
+      const link = document.querySelector('link[href^="/api/blog-styles.css"]');
+      if (link) link.href = `/api/blog-styles.css?t=${Date.now()}`;
+    }
+    state.workspaceDir = meta.workspaceDir;
+    state.workspaceValid = meta.workspaceValid;
     if ($('settings-about-ver')) $('settings-about-ver').textContent = `v${meta.version} · 独立多工作区 Astro 博客桌面工作台`;
     state.workspaces = meta.workspaces || [];
     state.activeWorkspaceId = meta.activeWorkspaceId || '';
     if (meta.hasCustomBg) applyCustomBackground(`/api/custom-bg?t=${Date.now()}`);
     if ($('workspace-name')) {
-      $('workspace-name').textContent = meta.workspaceName || '选择工作区';
+      $('workspace-name').textContent = meta.workspaceName || t('top.workspace');
     }
 
     // 管理器级 .env.local 与 DeepSeek 模型列表后台并行拉取（即使未选工作区也可用）
     loadAiEnvStatus().then(() => fetchAvailableModels(false)).catch(() => {});
 
-    if (!meta.workspaceDir) {
-      setStatus('请点击顶部工作区菜单添加或选择一个本地博客文件夹');
+    if (!meta.workspaceValid) {
+      renderStartPage();
+      if (!['settings', 'ai', 'editor'].includes(state.activeView)) switchView('editor');
       return;
     }
     if (postsRes) {
       state.posts = postsRes.posts || [];
       state.stats = postsRes.stats || null;
-      renderEditorPostList(false);
+      renderEditorPostList();
       if (!state.current && state.posts.length > 0) await openPost(state.posts[0].filename);
     } else {
       await loadPosts(true);
     }
+    renderStartPage();
+    if (state.activeView === 'posts') renderPostsDashboard();
+    if (state.activeView === 'publish') loadPublishCenter();
+    if (state.activeView === 'friends') loadFriends();
+    if (state.activeView === 'ai') syncAiPreviewPane();
     Promise.all([loadImages(), refreshGitBadge()]).catch(() => {});
   }
 
@@ -3174,10 +3490,7 @@
     if (localStorage.getItem('hoshino-studio-custom-bg')) {
       localStorage.removeItem('hoshino-studio-custom-bg');
     }
-    const isCollapsed = localStorage.getItem('hoshino-studio-rail-collapsed') === '1';
-    if (isCollapsed) $('nav-rail')?.classList.add('is-collapsed');
-    $('rail-toggle-btn')?.setAttribute('data-tip', isCollapsed ? '展开' : '收起');
-
+    syncLayout();
     applyBgOpacity(localStorage.getItem('hoshino-studio-bg-opacity') || 75);
     applyFlClashColorScheme();
     applyFontScale(localStorage.getItem('hoshino-studio-font-scale') || 100);
@@ -3191,13 +3504,10 @@
 
     syncThemeIcons();
     syncPinButton(false);
-    if (window.hoshinoDesktop?.getWindowState) {
-      window.hoshinoDesktop.getWindowState().then((st) => syncPinButton(st?.alwaysOnTop)).catch(() => {});
-    }
+    initMaterials();
 
     initCodeMirror();
     initSplitResizer();
-    initLiquidGlassSheen();
     initCustomTooltips();
     enhanceAllSelects();
     setEditorMode(localStorage.getItem('hoshino-studio-editor-mode') || 'split');

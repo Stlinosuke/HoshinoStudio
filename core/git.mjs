@@ -53,8 +53,11 @@ function runGit(workspaceDir, args) {
 
 export function getDetailedGitStatus(workspaceDir) {
   const res = runGit(workspaceDir, ['status', '--porcelain', '-uall']);
-  if (res.status !== 0) return { branch: '未初始化 Git', files: [] };
-  const branch = runGit(workspaceDir, ['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim() || 'main';
+  if (res.status !== 0) {
+    return { available: false, uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
+  }
+  const branch = runGit(workspaceDir, ['branch', '--show-current']).stdout.trim() || 'HEAD';
+  const ahead = runGit(workspaceDir, ['rev-list', '--count', '@{upstream}..HEAD']);
   const files = res.stdout
     .split(/\r?\n/)
     .filter(Boolean)
@@ -71,7 +74,7 @@ export function getDetailedGitStatus(workspaceDir) {
         untracked,
       };
     });
-  return { branch, files };
+  return { available: true, branch, files, ahead: ahead.status === 0 ? Number(ahead.stdout.trim()) : null };
 }
 
 export function getFileDiff(workspaceDir, filePath, staged = false) {
