@@ -28,7 +28,7 @@
       })();
     </script>
   </head>
-  <body>
+  <body class="startup">
     <div id="custom-bg-layer" class="custom-bg-layer" aria-hidden="true"></div>
 
     <!-- 顶部融合式无边框标题栏 -->
@@ -69,6 +69,504 @@
     </header>
 
     <!-- 主容器：左侧最高优先级导航轨 + 右侧视图区 -->
+    <div id="intro-host" style="visibility:hidden">
+      <template shadowrootmode="open">
+        <link rel="stylesheet" href="/studio/onboarding.css">
+  <div class="stage-wrap" hidden><div id="ambient-bg" class="ambient-bg"></div>
+    <!-- ================================================================
+         STAGE 1: Keynote-Style Horizontal 7-Slide Deck
+         ================================================================ -->
+    <main id="oobe-stage" class="stage deck-shell is-hidden">
+      <!-- Slim Top Progress Rail -->
+      <div id="deck-progress-rail" class="deck-progress-rail is-hidden">
+        <div id="deck-progress-fill" class="deck-progress-fill"></div>
+      </div>
+
+      <!-- Floating Left / Right Slide Arrows -->
+      <button id="deck-prev-arrow" class="deck-arrow prev is-hidden" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <button id="deck-next-arrow" class="deck-arrow next is-hidden" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+
+      <!-- Horizontal Sliding Viewport -->
+      <div id="deck-viewport" class="deck-viewport">
+        <div id="deck-track" class="deck-track">
+
+          <!-- SLIDE 1: Keynote Cover -->
+          <section class="deck-slide is-active" data-slide="1">
+            <div class="deck-inner cover-slide">
+              <div class="cover-logo k-reveal k-d1">
+                <svg viewBox="0 0 64 64" fill="none">
+                  <defs><mask id="ring-cut-hero"><rect width="64" height="64" fill="white"/><circle cx="49" cy="49" r="11.5" fill="black"/></mask></defs>
+                  <circle cx="32" cy="32" r="26" stroke="currentColor" stroke-width="3.2" mask="url(#ring-cut-hero)"/>
+                  <path d="M24 20.5c0-2 1.4-2.8 1.4-4.8M30 19.5c0-2 1.4-2.8 1.4-4.8M36 20.5c0-2 1.4-2.8 1.4-4.8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+                  <path d="M18.5 25.5h22v12c0 5.2-4.2 9.2-9.4 9.2h-3.2c-5.2 0-9.4-4-9.4-9.2v-12Z" stroke="currentColor" stroke-width="3.0" stroke-linejoin="round"/>
+                  <path d="M40.5 28h3c2.8 0 4.8 2 4.8 4.8s-2 4.8-4.8 4.8h-3" stroke="currentColor" stroke-width="3.0" stroke-linecap="round"/>
+                  <g transform="translate(41.5, 41.5)"><path d="M14.2 3.8a4.7 4.7 0 0 1-6.1 5.7l-4.7 4.7a1.7 1.7 0 0 1-2.4-2.4l4.7-4.7A4.7 4.7 0 0 1 11.4 1L9.1 3.3l2.1 2.1 2.3-2.3Z" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+                </svg>
+              </div>
+              <h1 class="cover-title k-reveal k-d1">HoshinoStudio</h1>
+              <p class="cover-slogan k-reveal k-d2" data-i18n="intro.s1.slogan"></p>
+              <p class="cover-sub k-reveal k-d2" data-i18n="intro.s1.sub"></p>
+              <div class="cover-cta k-reveal k-d3">
+                <button id="splash-start-tour" class="btn btn-primary btn-lg" type="button" data-i18n="intro.s1.tour"></button>
+                <button id="splash-skip-tour" class="btn btn-soft btn-lg" type="button" data-i18n="intro.s1.skip"></button>
+              </div>
+              <div class="cover-lang k-reveal k-d3">
+                <div class="seg-row" data-lang-group>
+                  <button class="seg-btn is-active" data-lang="zh-CN" type="button" data-i18n="intro.cn"></button>
+                  <button class="seg-btn" data-lang="zh-TW" type="button" data-i18n="intro.tw"></button>
+                  <button class="seg-btn" data-lang="en" type="button">English</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- SLIDE 2: Hero Centerpiece Showcase (Writing Studio) -->
+          <section class="deck-slide" data-slide="2">
+            <div class="deck-inner">
+              <div class="k-header k-reveal k-d1">
+                <span class="k-eyebrow" data-i18n="intro.s2.tag"></span>
+                <h2 class="k-title" data-i18n="intro.s2.title"></h2>
+                <p class="k-lead" data-i18n="intro.s2.desc"></p>
+              </div>
+
+              <div class="hero-window glass-card k-reveal k-d2">
+                <div class="win-chrome">
+                  <div class="win-dots"><i></i><i></i><i></i></div>
+                  <span><span data-i18n="intro.sample"></span>.md</span>
+                  <span class="status-tag pub" data-i18n="intro.s2.chip"></span>
+                </div>
+                <div class="hero-split">
+                  <div class="mock-pane">
+                    <div class="mock-code">
+                      <b>---</b><br/>
+                      <b>title:</b> <span data-i18n="intro.sample"></span><br/>
+                      <b>status:</b> <span data-i18n="intro.public"></span><br/>
+                      <b>---</b><br/><br/>
+                      <span data-i18n="intro.line"></span><br/>
+                      ![<span data-i18n="intro.mist"></span>](/img/lake.webp)<br/><br/>
+                      $$ E = \frac{1}{2}mv^2 $$
+                    </div>
+                  </div>
+                  <div class="mock-pane is-paper">
+                    <p class="mock-h"><span data-i18n="intro.sample"></span></p>
+                    <p class="mock-p"><span data-i18n="intro.line"></span><span data-i18n="intro.bird"></span></p>
+                    <div class="mock-img-drag">
+                      <span><span data-i18n="intro.mist"></span> · lake.webp</span>
+                      <span class="drag-pill" data-i18n="intro.s2.drag"></span>
+                    </div>
+                    <div class="mock-math">E = ½mv²</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="k-pills-row k-reveal k-d3">
+                <span class="k-pill"><span class="k-pill-dot"></span><span data-i18n="intro.s2.p1"></span></span>
+                <span class="k-pill"><span class="k-pill-dot"></span><span data-i18n="intro.s2.p2"></span></span>
+                <span class="k-pill"><span class="k-pill-dot"></span><span data-i18n="intro.s2.p3"></span></span>
+              </div>
+            </div>
+          </section>
+
+          <!-- SLIDE 3: 3-Column Bento Grid (Local Ownership & Assets) -->
+          <section class="deck-slide" data-slide="3">
+            <div class="deck-inner">
+              <div class="k-header k-reveal k-d1">
+                <span class="k-eyebrow" data-i18n="intro.s3.tag"></span>
+                <h2 class="k-title" data-i18n="intro.s3.title"></h2>
+                <p class="k-lead" data-i18n="intro.s3.desc"></p>
+              </div>
+
+              <div class="bento-grid k-reveal k-d2">
+                <div class="bento-card glass-card">
+                  <div>
+                    <div class="bento-ico">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+                    </div>
+                    <h3 style="margin-top:12px;" data-i18n="intro.s3.c1t"></h3>
+                    <p data-i18n="intro.s3.c1d"></p>
+                  </div>
+                  <div class="bento-visual">
+                    <div class="tree-line"><b>posts/</b><span><span data-i18n="intro.posts"></span></span></div>
+                    <div class="tree-line"><b>public/img/</b><span><span data-i18n="intro.original"></span></span></div>
+                    <div class="tree-line"><b>friends.json</b><span><span data-i18n="intro.friends"></span></span></div>
+                  </div>
+                </div>
+
+                <div class="bento-card glass-card">
+                  <div>
+                    <div class="bento-ico">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    </div>
+                    <h3 style="margin-top:12px;" data-i18n="intro.s3.c2t"></h3>
+                    <p data-i18n="intro.s3.c2d"></p>
+                  </div>
+                  <div class="bento-visual">
+                    <div class="compress-metric">
+                      <span class="size-old">2.4 MB PNG</span>
+                      <span>→</span>
+                      <span class="size-new">180 KB WebP</span>
+                    </div>
+                    <div class="tree-line" style="font-size:11px;"><span>![cover](/img/lake.webp)</span></div>
+                  </div>
+                </div>
+
+                <div class="bento-card glass-card">
+                  <div>
+                    <div class="bento-ico">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    </div>
+                    <h3 style="margin-top:12px;" data-i18n="intro.s3.c3t"></h3>
+                    <p data-i18n="intro.s3.c3d"></p>
+                  </div>
+                  <div class="bento-visual">
+                    <div class="ref-item"><span>lake.webp</span><span class="status-tag pub"><span data-i18n="intro.ref2"></span></span></div>
+                    <div class="ref-item"><span>desk.webp</span><span class="status-tag pub"><span data-i18n="intro.ref1"></span></span></div>
+                    <div class="ref-item"><span>old.webp</span><span class="status-tag idle"><span data-i18n="intro.unused"></span></span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- SLIDE 4: 3-Stage Flow + Diff Strip (Safe Publish) -->
+          <section class="deck-slide" data-slide="4">
+            <div class="deck-inner">
+              <div class="k-header k-reveal k-d1">
+                <span class="k-eyebrow" data-i18n="intro.s4.tag"></span>
+                <h2 class="k-title" data-i18n="intro.s4.title"></h2>
+                <p class="k-lead" data-i18n="intro.s4.desc"></p>
+              </div>
+
+              <div class="pub-flow k-reveal k-d2">
+                <div class="pub-step glass-card">
+                  <span class="pub-num">STEP 01</span>
+                  <strong data-i18n="intro.s4.f1t"></strong>
+                  <span data-i18n="intro.s4.f1d"></span>
+                </div>
+                <div class="pub-arrow">→</div>
+                <div class="pub-step glass-card">
+                  <span class="pub-num">STEP 02</span>
+                  <strong data-i18n="intro.s4.f2t"></strong>
+                  <span data-i18n="intro.s4.f2d"></span>
+                </div>
+                <div class="pub-arrow">→</div>
+                <div class="pub-step glass-card is-hero">
+                  <span class="pub-num">STEP 03</span>
+                  <strong data-i18n="intro.s4.f3t"></strong>
+                  <span data-i18n="intro.s4.f3d"></span>
+                </div>
+              </div>
+
+              <div class="diff-deck glass-card k-reveal k-d3">
+                <div class="diff-deck-top">
+                  <span data-i18n="intro.s4.diffTitle"></span>
+                  <span class="status-tag pub" data-i18n="intro.s4.buildOk"></span>
+                </div>
+                <div class="diff-strip">
+                  <div class="diff-chip"><span>☑ morning-letter.md</span><span class="status-tag pub"><span data-i18n="intro.publish"></span></span></div>
+                  <div class="diff-chip"><span>☑ lake.webp</span><span class="status-tag pub"><span data-i18n="intro.cover"></span></span></div>
+                  <div class="diff-chip is-skip"><span>☐ rough-draft.md</span><span class="status-tag idle"><span data-i18n="intro.omit"></span></span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- SLIDE 5: Interactive Slide — Appearance & Live Glass -->
+          <section class="deck-slide" data-slide="5">
+            <div class="deck-inner">
+              <div class="k-header k-reveal k-d1">
+                <span class="k-eyebrow" data-i18n="intro.s5.tag"></span>
+                <h2 class="k-title" data-i18n="intro.s5.title"></h2>
+                <p class="k-lead" data-i18n="intro.s5.desc"></p>
+              </div>
+
+              <div class="appear-stage glass-card k-reveal k-d2">
+                <div class="appear-preview-copy">
+                  <h3 data-i18n="intro.s5.previewTitle"></h3>
+                  <p data-i18n="intro.s5.previewDesc"></p>
+                </div>
+                <div class="appear-preview-actions">
+                  <button class="btn btn-primary" type="button" data-i18n="intro.s5.samplePrimary"></button>
+                  <button class="btn btn-soft" type="button" data-i18n="intro.s5.sampleSoft"></button>
+                </div>
+              </div>
+
+              <div class="appear-dock glass-card k-reveal k-d3">
+                <div>
+                  <div class="pref-label" data-i18n="intro.pref.theme"></div>
+                  <div class="seg-row" data-theme-group>
+                    <button class="seg-btn is-active" data-theme="light" type="button" data-i18n="intro.pref.light"></button>
+                    <button class="seg-btn" data-theme="dark" type="button" data-i18n="intro.pref.dark"></button>
+                  </div>
+                </div>
+                <div>
+                  <div class="pref-label" data-i18n="intro.pref.material"></div>
+                  <div class="seg-row" data-mat-group>
+                    <button class="seg-btn is-active" data-mat="soft" type="button" data-i18n="intro.pref.soft"></button>
+                    <button class="seg-btn" data-mat="crystal" type="button" data-i18n="intro.pref.crystal"></button>
+                    <button class="seg-btn" data-mat="frosted" type="button" data-i18n="intro.pref.frosted"></button>
+                  </div>
+                </div>
+                <div>
+                  <div class="pref-label" data-i18n="intro.pref.accent"></div>
+                  <div class="accent-row" data-accent-group>
+                    <button class="accent-dot is-active" data-accent="#3b82f6" style="background:#3b82f6" type="button"></button>
+                    <button class="accent-dot" data-accent="#0d9488" style="background:#0d9488" type="button"></button>
+                    <button class="accent-dot" data-accent="#6366f1" style="background:#6366f1" type="button"></button>
+                    <button class="accent-dot" data-accent="#d97706" style="background:#d97706" type="button"></button>
+                    <button class="accent-dot" data-accent="#e11d48" style="background:#e11d48" type="button"></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- SLIDE 6: Interactive Slide — Connect Blog + Smart Guard -->
+          <section class="deck-slide" data-slide="6">
+            <div class="deck-inner">
+              <div class="k-header k-reveal k-d1">
+                <span class="k-eyebrow" data-i18n="intro.s6.tag"></span>
+                <h2 class="k-title" data-i18n="intro.s6.title"></h2>
+                <p class="k-lead" data-i18n="intro.s6.desc"></p>
+              </div>
+
+              <div id="connect" class="connect-canvas k-reveal k-d2">
+                <div class="connect-pair">
+                  <button id="oobe-pick-local" class="connect-choice is-selected" type="button">
+                    <strong data-i18n="intro.s6.openTitle"></strong>
+                    <span data-i18n="intro.s6.openDesc"></span>
+                  </button>
+                  <button id="oobe-pick-wizard" class="connect-choice" type="button">
+                    <strong><span data-i18n="intro.cta.wizard"></span> <span class="soon-tag">v2.1.1</span></strong>
+                    <span data-i18n="intro.s6.wizardDesc"></span>
+                  </button>
+                </div>
+
+                <div class="guard-panel glass-card" id="guard" hidden>
+                  <div id="picked-path" class="path-pill"></div>
+                  <div id="dir-guard-box" class="guard-feedback" role="status">
+                    <div id="dir-guard-text"></div>
+                    <div class="guard-action-bar" id="dir-guard-actions"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+          <!-- SLIDE 7: Interactive Keynote Finale — Environment Check & Launch -->
+          <section class="deck-slide" data-slide="7">
+            <div class="deck-inner">
+              <div class="k-header k-reveal k-d1">
+                <span class="k-eyebrow" data-i18n="intro.s7.tag"></span>
+                <h2 class="k-title" id="s7-title" data-i18n="intro.s7.title"></h2>
+                <p class="k-lead" id="s7-note"></p>
+              </div>
+
+              <div class="env-board glass-card k-reveal k-d2">
+                <div class="win-chrome" style="padding-bottom:10px;">
+                  <span id="s7-ws-label"></span>
+                  <button id="s7-recheck-btn" class="btn btn-soft btn-sm" type="button">
+                    <svg id="s7-recheck-ico" class="ui-ico" style="width:13px;height:13px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                    <span data-i18n="intro.env.recheck"></span>
+                  </button>
+                </div>
+                <div id="s7-check-grid" class="env-grid"></div>
+              </div>
+
+              <div class="finale-bar k-reveal k-d3">
+                <div class="finale-actions">
+                  <button id="oobe-secondary-btn" class="btn btn-soft btn-lg" type="button" hidden></button>
+                  <button id="oobe-primary-btn" class="btn btn-primary btn-lg" type="button"></button>
+                </div>
+                <label class="reopen-label">
+                  <input type="checkbox" checked />
+                  <span data-i18n="intro.s7.reopen"></span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+
+      <!-- Minimal Floating Keynote Bottom HUD Pill (hidden on Slide 1) -->
+      <div id="deck-hud" class="deck-hud is-hidden">
+        <div class="hud-dots" id="oobe-dots">
+          <button class="hud-dot" data-goto="1" type="button"></button>
+          <button class="hud-dot" data-goto="2" type="button"></button>
+          <button class="hud-dot" data-goto="3" type="button"></button>
+          <button class="hud-dot" data-goto="4" type="button"></button>
+          <button class="hud-dot" data-goto="5" type="button"></button>
+          <button class="hud-dot" data-goto="6" type="button"></button>
+          <button class="hud-dot" data-goto="7" type="button"></button>
+        </div>
+        <span id="hud-counter" class="hud-counter">02 / 07</span>
+        <span class="hud-sep"></span>
+        <button id="oobe-skip-footer" class="hud-skip" type="button" data-i18n="intro.oobe.skip"></button>
+      </div>
+    </main>
+
+    <!-- ================================================================
+         STAGE 2: Returning-User Launcher Hub (2nd+ Launch & Fallback)
+         ================================================================ -->
+    <main id="launcher-stage" class="stage center-stage is-hidden">
+      <section class="launcher-card glass-card">
+        <div class="launcher-hero">
+          <div class="launcher-hero-logo">
+            <svg viewBox="0 0 64 64" fill="none">
+              <defs><mask id="ring-cut-3"><rect width="64" height="64" fill="white"/><circle cx="49" cy="49" r="11.5" fill="black"/></mask></defs>
+              <circle cx="32" cy="32" r="26" stroke="currentColor" stroke-width="3.2" mask="url(#ring-cut-3)"/>
+              <path d="M24 20.5c0-2 1.4-2.8 1.4-4.8M30 19.5c0-2 1.4-2.8 1.4-4.8M36 20.5c0-2 1.4-2.8 1.4-4.8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M18.5 25.5h22v12c0 5.2-4.2 9.2-9.4 9.2h-3.2c-5.2 0-9.4-4-9.4-9.2v-12Z" stroke="currentColor" stroke-width="3.0" stroke-linejoin="round"/>
+              <path d="M40.5 28h3c2.8 0 4.8 2 4.8 4.8s-2 4.8-4.8 4.8h-3" stroke="currentColor" stroke-width="3.0" stroke-linecap="round"/>
+              <g transform="translate(41.5, 41.5)"><path d="M14.2 3.8a4.7 4.7 0 0 1-6.1 5.7l-4.7 4.7a1.7 1.7 0 0 1-2.4-2.4l4.7-4.7A4.7 4.7 0 0 1 11.4 1L9.1 3.3l2.1 2.1 2.3-2.3Z" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+            </svg>
+          </div>
+          <div>
+            <h1>HoshinoStudio</h1>
+            <p data-i18n="intro.launcher.sub"></p>
+          </div>
+        </div>
+
+        <div id="fallback-notice" class="inline-notice" hidden>
+          <span id="fallback-notice-text" data-i18n="intro.notice.removed"></span>
+          <button id="notice-close-btn" class="modal-close" type="button">&times;</button>
+        </div>
+
+        <div id="launcher-guard"></div><div class="cta-row">
+          <button id="launcher-open-btn" class="btn btn-primary" type="button" data-i18n="intro.cta.open"></button>
+          <button id="launcher-wizard-btn" class="btn btn-soft" type="button"><span data-i18n="intro.cta.wizard"></span> <span class="soon-tag">v2.1.1</span></button>
+        </div>
+
+        <div>
+          <div class="pref-label" data-i18n="intro.recent.title"></div>
+          <div id="recent-list" class="recent-list"></div>
+        </div>
+
+        <div class="env-strip">
+          <div class="env-strip-top">
+            <span data-i18n="intro.env.title"></span>
+            <div style="display:flex;gap:6px;">
+              <button id="launcher-guide-btn" class="btn btn-soft btn-sm" type="button" hidden data-i18n="intro.env.guideBtn"></button>
+              <button id="launcher-recheck-btn" class="btn btn-soft btn-sm" type="button" data-i18n="intro.env.recheck"></button>
+            </div>
+          </div>
+          <div id="launcher-env-pills" class="env-pills"></div>
+        </div>
+      </section>
+
+      <div class="launcher-footer">
+        <button id="open-pref-btn" class="footer-pill" type="button" data-i18n="intro.footer.pref"></button>
+        <button id="replay-oobe-btn" class="footer-pill" type="button" data-i18n="intro.footer.replay"></button>
+      </div>
+    </main>
+</div>
+        <div id="wb-dep-banner" class="wb-banner" hidden>
+          <span data-i18n="intro.wb.banner"></span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button id="wb-banner-fix" class="btn btn-primary btn-sm" type="button" data-i18n="intro.wb.fixNow"></button>
+            <button id="wb-banner-close" class="modal-close" type="button">&times;</button>
+          </div>
+        </div>
+<!-- Coachmark Floating Bubble -->
+<div id="coach-bubble" class="coach-bubble" hidden>
+  <div class="coach-meta">
+    <span id="coach-step"></span>
+    <button id="coach-skip" class="btn btn-ghost btn-sm" style="height:22px;padding:0 6px;font-size:11px;" type="button" data-i18n="intro.oobe.skip"></button>
+  </div>
+  <div id="coach-text" class="coach-text"></div>
+  <div class="coach-actions">
+    <span style="font-size:11px;color:var(--studio-muted);" data-i18n="intro.coach.once"></span>
+    <button id="coach-next" class="btn btn-primary btn-sm" type="button"></button>
+  </div>
+</div>
+
+<!-- Appearance & Language Modal (for Launcher Hub) -->
+<div id="pref-modal" class="modal-backdrop">
+  <div class="modal-box glass-card">
+    <div class="modal-header">
+      <h3 data-i18n="intro.pref.title"></h3>
+      <button class="modal-close" data-close-modal="pref-modal" type="button">&times;</button>
+    </div>
+    <div class="pref-grid">
+      <div>
+        <div class="pref-label" data-i18n="intro.pref.lang"></div>
+        <div class="seg-row" data-lang-group>
+          <button class="seg-btn is-active" data-lang="zh-CN" type="button" data-i18n="intro.cn"></button>
+          <button class="seg-btn" data-lang="zh-TW" type="button" data-i18n="intro.tw"></button>
+          <button class="seg-btn" data-lang="en" type="button">English</button>
+        </div>
+      </div>
+      <div>
+        <div class="pref-label" data-i18n="intro.pref.theme"></div>
+        <div class="seg-row" data-theme-group>
+          <button class="seg-btn is-active" data-theme="light" type="button" data-i18n="intro.pref.light"></button>
+          <button class="seg-btn" data-theme="dark" type="button" data-i18n="intro.pref.dark"></button>
+        </div>
+      </div>
+      <div>
+        <div class="pref-label" data-i18n="intro.pref.material"></div>
+        <div class="seg-row" data-mat-group>
+          <button class="seg-btn is-active" data-mat="soft" type="button" data-i18n="intro.pref.soft"></button>
+          <button class="seg-btn" data-mat="crystal" type="button" data-i18n="intro.pref.crystal"></button>
+          <button class="seg-btn" data-mat="frosted" type="button" data-i18n="intro.pref.frosted"></button>
+        </div>
+      </div>
+      <div>
+        <div class="pref-label" data-i18n="intro.pref.accent"></div>
+        <div class="accent-row" data-accent-group>
+          <button class="accent-dot is-active" data-accent="#3b82f6" style="background:#3b82f6" type="button"></button>
+          <button class="accent-dot" data-accent="#0d9488" style="background:#0d9488" type="button"></button>
+          <button class="accent-dot" data-accent="#6366f1" style="background:#6366f1" type="button"></button>
+          <button class="accent-dot" data-accent="#d97706" style="background:#d97706" type="button"></button>
+          <button class="accent-dot" data-accent="#e11d48" style="background:#e11d48" type="button"></button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary btn-sm" data-close-modal="pref-modal" type="button" data-i18n="intro.common.done"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Install Guide Modal -->
+<div id="guide-modal" class="modal-backdrop">
+  <div class="modal-box glass-card">
+    <div class="modal-header">
+      <h3 data-i18n="intro.guide.title"></h3>
+      <button class="modal-close" data-close-modal="guide-modal" type="button">&times;</button>
+    </div>
+    <div class="guide-block">
+      <strong data-i18n="intro.guide.wingetTitle"></strong>
+      <div class="cmd-box">
+        <code>winget install OpenJS.NodeJS.LTS Git.Git</code>
+        <button id="copy-winget-btn" class="btn btn-soft btn-sm" type="button" data-i18n="intro.guide.copy"></button>
+      </div>
+    </div>
+    <div class="guide-block">
+      <strong data-i18n="intro.guide.mirrorTitle"></strong>
+      <div class="link-row">
+        <a class="link-chip" href="https://nodejs.org/" target="_blank" rel="noreferrer"><span data-i18n="intro.node"></span></a>
+        <a class="link-chip" href="https://npmmirror.com/mirrors/node/" target="_blank" rel="noreferrer"><span data-i18n="intro.nodeMirror"></span></a>
+        <a class="link-chip" href="https://git-scm.com/download/win" target="_blank" rel="noreferrer"><span data-i18n="intro.git"></span></a>
+        <a class="link-chip" href="https://npmmirror.com/mirrors/git-for-windows/" target="_blank" rel="noreferrer"><span data-i18n="intro.gitMirror"></span></a>
+      </div>
+    </div>
+    <div class="guide-block">
+      <strong data-i18n="intro.guide.depTitle"></strong>
+      <span style="color:var(--studio-muted);line-height:1.45;" data-i18n="intro.guide.depDesc"></span>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary btn-sm" data-close-modal="guide-modal" type="button" data-i18n="intro.common.close"></button>
+    </div>
+  </div>
+</div>
+
+      </template>
+    </div>
     <div class="shell">
       <div class="rail-slot">
       <nav id="nav-rail" class="rail" aria-label="主导航" data-i18n-aria="aria.nav">
@@ -1063,6 +1561,7 @@
             <div class="settings-row about-brand"><img src="/studio/assets/logo.svg" alt="" width="46">
               <div class="settings-row-info">
                 <strong>HoshinoStudio Desktop</strong><span class="muted" id="about-context"></span>
+                <button type="button" class="btn btn-soft" id="intro-replay" data-i18n="intro.footer.replay"></button>
                 <span class="muted" id="settings-about-ver" data-i18n="settings.aboutDesc">独立多工作区 Astro 博客桌面工作台</span>
               </div>
             </div>

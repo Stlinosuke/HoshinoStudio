@@ -21,18 +21,32 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 public static class StudioProbe {
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
-  // Sample the client area below the title bar. No screenshots leave memory.
+  [StructLayout(LayoutKind.Sequential)]
+  struct Rect { public int left, top, right, bottom; }
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Rect rect);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  // Sample the actual client area, including a centered welcome screen at high DPI.
+  // No screenshots leave memory.
   public static bool HasPaint(IntPtr h) {
-    using (var image = new Bitmap(800, 500)) {
+    Rect client;
+    var previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+    try {
+      if (!GetClientRect(h, out client)) return false;
+    } finally {
+      if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous);
+    }
+    int width = client.right, height = client.bottom;
+    if (width < 100 || height < 150) return false;
+    using (var image = new Bitmap(width, height)) {
       using (var graphics = Graphics.FromImage(image)) {
         var dc = graphics.GetHdc();
         try { if (!PrintWindow(h, dc, 3)) return false; }
         finally { graphics.ReleaseHdc(dc); }
       }
       int min = 765, max = 0, edges = 0;
-      for (int y = 120; y < 490; y += 5) {
+      for (int y = Math.Max(120, height / 6); y < height * 5 / 6; y += Math.Max(5, height / 150)) {
         int last = -1;
-        for (int x = 32; x < 790; x += 4) {
+        for (int x = width / 8; x < width * 7 / 8; x += Math.Max(4, width / 320)) {
           var c = image.GetPixel(x,y);
           int value = c.R + c.G + c.B;
           min = Math.Min(min, value);
@@ -79,7 +93,8 @@ for ($i = 1; $i -le $Runs; $i++) {
   $visible = $clock.ElapsedMilliseconds
   while (![StudioProbe]::HasPaint($win.MainWindowHandle)) {
     if ($clock.Elapsed.TotalSeconds -gt 45) { throw 'Cannot verify client paint' }
-    Start-Sleep -Milliseconds 80
+    # Full-size PrintWindow forces synchronous composition. Leave time for Chromium to paint.
+    Start-Sleep -Milliseconds 240
   }
   Write-Output "Run $i PID $($win.Id) visible=$visible ms painted=$($clock.ElapsedMilliseconds) ms"
   1..5 | ForEach-Object {

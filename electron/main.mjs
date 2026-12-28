@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startBridgeServer } from '../server/bridge.mjs';
-import { isValidBlogWorkspace } from '../core/workspace.mjs';
+import { isValidBlogWorkspace, startupState, inspectBlog } from '../core/workspace.mjs';
 import { createDebugLogger } from '../core/logger.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,26 +43,23 @@ function loadConfig() {
   try {
     const raw = JSON.parse(fs.readFileSync(paths.configPath, 'utf8'));
     if (Array.isArray(raw.workspaces)) {
-      const valid = raw.workspaces.filter((w) => w && w.dir && fs.existsSync(w.dir));
-      const activeId = valid.some((w) => w.id === raw.activeWorkspaceId)
-        ? raw.activeWorkspaceId
-        : valid[0]?.id || '';
-      configState = { workspaces: valid, activeWorkspaceId: activeId };
+      configState = startupState(raw);
       if (MATERIALS.has(raw.material)) configState.material = raw.material;
       if (validListWidth(raw.listWidth)) configState.listWidth = raw.listWidth;
       if (raw.preferences) configState.preferences = preferences(raw.preferences);
-      if (configState.preferences?.reopen === false) configState.activeWorkspaceId = '';
+
       configState.glass = parseGlassOptions(raw.glass);
       configState.debugLogging = Boolean(raw.debugLogging);
+      if (raw.onboardingCompleted == null && configState.onboardingCompleted) persistConfig();
       return;
     }
     // 兼容旧版单工作区配置
-    if (raw.workspaceDir && fs.existsSync(raw.workspaceDir)) {
+    if (typeof raw.workspaceDir === 'string' && path.isAbsolute(raw.workspaceDir)) {
       const id = crypto.randomBytes(4).toString('hex');
-      configState = {
+      configState = startupState({
         workspaces: [{ id, name: path.basename(raw.workspaceDir), dir: raw.workspaceDir }],
         activeWorkspaceId: id,
-      };
+      });
       persistConfig();
       return;
     }
@@ -81,6 +78,11 @@ function persistConfig() {
 
 function getActiveWorkspaceObj() {
   return configState.workspaces.find((w) => w.id === configState.activeWorkspaceId) || null;
+}
+
+function promoteActiveWorkspace() {
+  const index = configState.workspaces.findIndex(w => w.id === configState.activeWorkspaceId);
+  if (index > 0) configState.workspaces.unshift(...configState.workspaces.splice(index, 1));
 }
 
 const workspaceManager = {
@@ -104,7 +106,7 @@ const workspaceManager = {
   },
   addOrActivate(dir, customName = '') {
     const resolved = path.resolve(dir);
-    if (!fs.existsSync(resolved)) throw new Error('目录不存在');
+    if (!isValidBlogWorkspace(resolved)) throw new Error('Invalid blog folder');
     const existing = configState.workspaces.find((w) => path.resolve(w.dir).toLowerCase() === resolved.toLowerCase());
     if (existing) {
       if (customName && customName.trim()) existing.name = customName.trim();
@@ -114,14 +116,16 @@ const workspaceManager = {
       configState.workspaces.push({ id, name: (customName || '').trim() || path.basename(resolved), dir: resolved });
       configState.activeWorkspaceId = id;
     }
+    promoteActiveWorkspace();
     persistConfig();
     return this.list();
   },
   activate(id) {
     const target = configState.workspaces.find((w) => w.id === id);
     if (!target) throw new Error('工作区不存在');
-    if (!fs.existsSync(target.dir)) throw new Error('该工作区目录在磁盘上已不存在');
+    if (!isValidBlogWorkspace(target.dir)) throw new Error('Invalid blog folder');
     configState.activeWorkspaceId = target.id;
+    promoteActiveWorkspace();
     persistConfig();
     return this.list();
   },
@@ -137,7 +141,7 @@ const workspaceManager = {
   remove(id) {
     configState.workspaces = configState.workspaces.filter((w) => w.id !== id);
     if (configState.activeWorkspaceId === id) {
-      configState.activeWorkspaceId = configState.workspaces[0]?.id || '';
+      configState.activeWorkspaceId = configState.workspaces.find(w => isValidBlogWorkspace(w.dir))?.id || '';
     }
     persistConfig();
     return this.list();
@@ -258,6 +262,9 @@ ipcMain.handle('window:preferences', (event, input) => {
   return false;
 });
 ipcMain.handle('window:getState', () => ({
+  onboardingCompleted: !!configState.onboardingCompleted,
+  coachmarksCompleted: !!configState.coachmarksCompleted,
+  activeWorkspaceId: configState.activeWorkspaceId,
   preferences: configState.preferences,
   listWidth: configState.listWidth,
   material: configState.material,
@@ -337,7 +344,28 @@ function mainText(lang) {
 }
 
 // 2. 工作区与文件对话框 IPC
-ipcMain.handle('workspace:pick', async () => {
+let pickedRoot = '';
+let pickedDirs = new Set();
+ipcMain.handle('onboarding:complete', (event, key) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame ||
+      !['onboardingCompleted', 'coachmarksCompleted'].includes(key)) return false;
+  configState[key] = true;
+  return persistConfig();
+});
+
+ipcMain.handle('workspace:inspect', async (event, selected) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame) return null;
+  // Only inspect native picker results, their direct candidates, or registered sites.
+  const dir = selected || workspaceManager.getActiveDir();
+  const picked = pickedDirs.has(dir);
+  if (!picked && !configState.workspaces.some(w => w.dir === dir)) return null;
+  const result = await inspectBlog(dir, [app.getAppPath(), path.dirname(process.execPath)], dir === pickedRoot);
+  if (pickedDirs.has(dir)) for (const candidate of result.candidates || []) pickedDirs.add(candidate.dir);
+  return result;
+});
+
+ipcMain.handle('workspace:pick', async (event) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame) return null;
   const tr = mainText();
   const res = await dialog.showOpenDialog(mainWindow, {
     title: tr.pickWs,
@@ -345,6 +373,8 @@ ipcMain.handle('workspace:pick', async () => {
     defaultPath: workspaceManager.getActiveDir() || app.getPath('documents'),
   });
   if (res.canceled || !res.filePaths[0]) return null;
+  pickedRoot = res.filePaths[0];
+  pickedDirs = new Set([pickedRoot]);
   return res.filePaths[0];
 });
 

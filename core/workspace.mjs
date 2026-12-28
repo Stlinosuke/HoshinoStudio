@@ -20,10 +20,60 @@ export function getWorkspacePaths(workspaceDir) {
   };
 }
 
-export function isValidBlogWorkspace(workspaceDir) {
-  if (!workspaceDir || !fs.existsSync(workspaceDir)) return false;
-  const p = getWorkspacePaths(workspaceDir);
-  return fs.existsSync(p.postsDir) || fs.existsSync(path.join(p.root, 'astro.config.mjs'));
+const configs = ['mjs', 'js', 'ts', 'mts', 'cjs', 'cts'].map(ext => 'astro.config.' + ext);
+
+function stat(file) {
+  try { return fs.statSync(file); } catch { return null; }
+}
+
+function markers(dir) {
+  if (!dir || !stat(dir)?.isDirectory()) return [];
+  const found = [];
+  if (stat(getWorkspacePaths(dir).postsDir)?.isDirectory()) found.push('src/content/posts');
+  const config = configs.find(name => stat(path.join(dir, name))?.isFile());
+  if (config) found.push(config);
+  return found;
+}
+
+export function isValidBlogWorkspace(dir) {
+  return markers(dir).length > 0;
+}
+
+// Keep unavailable entries for the launcher. Never silently open a different site.
+export function startupState(raw) {
+  const workspaces = raw.workspaces.filter(w => w && typeof w.id === 'string' && w.id &&
+    typeof w.dir === 'string' && path.isAbsolute(w.dir));
+  const active = workspaces.find(w => w.id === raw.activeWorkspaceId);
+  const legacy = raw.onboardingCompleted == null && workspaces.some(w => isValidBlogWorkspace(w.dir));
+  const onboardingCompleted = legacy || raw.onboardingCompleted === true;
+  const activeWorkspaceId = onboardingCompleted && raw.preferences?.reopen !== false &&
+    active && isValidBlogWorkspace(active.dir) ? active.id : '';
+  return { workspaces, activeWorkspaceId, onboardingCompleted,
+    coachmarksCompleted: raw.coachmarksCompleted ?? legacy };
+}
+
+export async function inspectBlog(dir, excluded = [], children = true) {
+  const invalid = { kind: 'invalid', dir };
+  if (!dir) return invalid;
+  const real = await fs.promises.realpath(dir).catch(() => null);
+  if (!real) return invalid;
+  if (excluded.some(root => !path.relative(root, real)) ||
+      stat(path.join(real, 'HoshinoStudio.exe'))?.isFile() ||
+      (stat(path.join(real, 'electron', 'main.mjs')) && stat(path.join(real, 'renderer', 'studio.css')))) {
+    return { kind: 'self', dir };
+  }
+  const found = markers(real);
+  if (found.length) return { kind: 'ok', dir, markers: found, name: path.basename(dir),
+    astro: !!stat(getWorkspacePaths(real).astroBin)?.isFile() };
+  if (!children) return invalid;
+  const entries = await fs.promises.readdir(real, { withFileTypes: true }).catch(() => []);
+  const candidates = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.isSymbolicLink() || ['.git', 'node_modules'].includes(entry.name)) continue;
+    const child = await inspectBlog(path.join(real, entry.name), excluded, false);
+    if (child.kind === 'ok') candidates.push(child);
+  }
+  return candidates.length ? { kind: 'parent', dir, candidates } : invalid;
 }
 
 // AI 配置只允许读取管理器指定的 .env.local。

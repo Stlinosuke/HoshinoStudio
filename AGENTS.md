@@ -14,7 +14,7 @@
 
 ### 里程碑与历史查询
 
-- 当前维护基线为 `v2.1.0-alpha.2`。用 `git log main --first-parent --oneline` 查看精简后的里程碑。后续同一版本的实现、验证与版本说明尽量在推送前整理成一条提交。
+- 当前维护基线为 `v2.1.0-beta.1`。用 `git log main --first-parent --oneline` 查看精简后的里程碑。后续同一版本的实现、验证与版本说明尽量在推送前整理成一条提交。
 - 2026-12-28 整理了截至 `v2.0.4` 的历史。既有标签仍指向原提交，旧提交号可从标签历史查询。核对历史版本时比较 Git 树或文件内容，不能只比较提交号。
 - 旧克隆同步前先保存本地改动，检查分支分叉，避免将旧历史重新合入 main。此次整理的授权仅限本轮，后续改写已发布历史需另行确认。
 
@@ -125,3 +125,10 @@ HoshinoStudio/
 - 正式发行目录为 dist/release/版本号/，保留单层 HoshinoStudio/ ZIP 根目录，SHA256SUMS.txt 包含两项。分发前在同一轮构建上运行 npm run audit:package。
 - 本地保留 dist/win-unpacked 供审计比对，旧版产物和对应校验清单放入 dist/archive/版本号/。清理构建副本前先核对哈希。build/icon.ico 是打包输入，需纳入版本管理。
 - 关闭已有实例后运行 npm run verify:portable，记录三次普通启动的窗口可见与客户区首次绘制时间。该专项验收从发行 ZIP 解压，使用 Windows Shell 和默认配置，不附加调试器或强制显示，不进行文章操作。其他功能回归继续使用临时博客与隔离配置。
+
+## 7. 启动路由、引导与启动台
+
+- `core/workspace.mjs` 的 `startupState` 分离工作区记录与本次激活状态。已有有效工作区且无引导标记的旧配置跳过演示和气泡。保留失效记录，关闭自动重开或上次目录失效时不替用户选择其他博客。
+- `electron/main.mjs` 通过主帧 IPC 持久化 `onboardingCompleted`、`coachmarksCompleted`。目录体检仅接收原生选择器结果、直接候选或已登记路径。只对选择器根目录探测一层，进入前复核。沿用文章目录兼容判断，支持常见 Astro 配置扩展名。Astro 依赖状态只检查本地 CLI 文件，不能代替真实预览验证。
+- `renderer/index.html` 声明 Shadow DOM，`renderer/onboarding.css` 隔离演示样式，`renderer/onboarding.js` 管理七页演示、启动台、气泡和安装指引。使用 `renderer/i18n.js` 的 `intro.*` 三语词条。窗口事件在启动时绑定，CodeMirror、发布模块和文章数据由 `renderer/app.js` 的 `enterWorkbench` 延迟初始化。重看时保留原工作台，跳过即返回。
+- `tests/onboarding.test.mjs` 覆盖迁移、失效记录、目录状态与依赖文件。实机回归使用隔离数据与临时博客，覆盖空博客、非 Git 仓库、失效工作区及三语。安装引导只提供复制和跳转，禁止将目录检查变成隐式执行用户项目命令。

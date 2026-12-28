@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('hoshinoDesktop', {
   checkRuntime: () => ipcRenderer.invoke('runtime:check', false),
   refreshRuntime: () => ipcRenderer.invoke('runtime:check', true),
   openDataDirectory: () => ipcRenderer.invoke('shell:openDataDirectory'),
+  inspectWorkspace: dir => ipcRenderer.invoke('workspace:inspect', dir),
+  completeIntro: key => ipcRenderer.invoke('onboarding:complete', key),
   pickWorkspace: () => ipcRenderer.invoke('workspace:pick'),
   pickImage: () => ipcRenderer.invoke('dialog:pickImage'),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),

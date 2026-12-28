@@ -1766,3 +1766,7 @@ html.glass-economy #editor-mode-switch::before { transition: none; }
 #math-output.is-error { color: var(--draft); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .math-footer { margin-top: 18px; }
 .math-footer .muted { margin-right: auto; }
+
+body.startup .shell, body.startup #workspace-pick-btn { visibility: hidden; }
+body.startup .shell { pointer-events: none; }
+.intro-highlight { outline: 3px solid var(--studio-accent); outline-offset: 2px; }

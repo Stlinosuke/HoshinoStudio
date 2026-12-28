@@ -3,6 +3,15 @@
 All notable changes to **HoshinoStudio Desktop** will be documented in this file.
 本项目由用户策划，并由 **Gemini & GPT 交叉维护**（交接上下文见 [COLLAB_LOG.md](./COLLAB_LOG.md)）。
 
+## [2.1.0-beta.1] - 2026-12-29 [by GPT]
+
+### Added
+- 按全窗沙盘 v4 加入七页首启演示，支持三语、实时外观设置、博客目录纠偏与五项环境体检。可跳过，也可从设置或启动台重看。
+- 启动台显示最近三个工作区，支持移出失效路径。首次进入工作台提供三步提示。缺少 Node.js 或 Astro 时仍可写作，尝试预览会打开安装指引。
+
+### Changed
+- 旧用户已有有效博客时跳过演示和气泡。关闭自动重开或上次博客失效时返回启动台，避免误开其他项目。工作台编辑器与发布功能延迟初始化。
+
 ## [2.1.0-alpha.2] - 2026-12-28 [by GPT]
 
 ### Changed

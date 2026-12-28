@@ -1,3 +1,4 @@
+import { createOnboarding } from './onboarding.js';
 import { parseMessage, summarizeDiff, graphRows, graphRail } from './publishing.js';
 import { preferences } from './preferences.js';
 import { createPreview, mathOptions, moveSource } from './preview.js';
@@ -4638,6 +4639,63 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     updateRailIndicator();
   }
 
+  function bindWindowEvents() {
+    if (window.hoshinoDesktop?.onRequestClose) {
+      let closeDialogPending = false;
+      window.hoshinoDesktop.onRequestClose(async () => {
+        if ($('confirm-dialog').open || state.switching) return;
+        if (!state.dirty && !state.saving) {
+          window.hoshinoDesktop.confirmClose?.();
+          return;
+        }
+        if (closeDialogPending) return;
+        closeDialogPending = true;
+        try {
+          const ok = await askConfirm(t('dialog.unsavedClose'), {
+            title: t('confirm.unsaved'), okText: t('dialog.discardChanges'),
+            cancelText: t('dialog.keepEditing'),
+            danger: true,
+          });
+          if (ok) {
+            state.dirty = false;
+            state.saving = false;
+            window.hoshinoDesktop.confirmClose?.();
+          }
+        } finally {
+          closeDialogPending = false;
+        }
+      });
+    } else {
+      window.addEventListener('beforeunload', e => {
+        if (state.dirty || state.saving) e.returnValue = false;
+      });
+    }
+
+    // 自绘悬浮窗口控制按钮
+    $('win-min-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowMinimize?.());
+    $('win-max-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowMaximizeToggle?.());
+    $('win-close-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowClose?.());
+    $('win-pin-btn')?.addEventListener('click', async () => {
+      const next = !$('win-pin-btn').classList.contains('is-pinned');
+      const pinned = window.hoshinoDesktop?.setAlwaysOnTop
+        ? await window.hoshinoDesktop.setAlwaysOnTop(next)
+        : next;
+      syncPinButton(pinned);
+    });
+    window.hoshinoDesktop?.onWindowStateChanged?.((st) => {
+      syncPinButton(st.alwaysOnTop);
+      document.documentElement.classList.toggle('is-maximized', Boolean(st.maximized));
+      document.documentElement.classList.toggle('is-fullscreen', Boolean(st.fullScreen));
+      if (st.nativeTitleBar !== undefined) {
+        document.documentElement.classList.toggle('native-titlebar', Boolean(st.nativeTitleBar));
+      }
+    });
+
+    $('theme-btn').addEventListener('click', () => {
+      toggleThemeWithDarkTide(!document.documentElement.classList.contains('dark'));
+    });
+  }
+
   function bindEvents() {
     const rail = $('nav-rail');
     let hoverTimer;
@@ -4713,37 +4771,6 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       });
     });
 
-    if (window.hoshinoDesktop?.onRequestClose) {
-      let closeDialogPending = false;
-      window.hoshinoDesktop.onRequestClose(async () => {
-        if ($('confirm-dialog').open || state.switching) return;
-        if (!state.dirty && !state.saving) {
-          window.hoshinoDesktop.confirmClose?.();
-          return;
-        }
-        if (closeDialogPending) return;
-        closeDialogPending = true;
-        try {
-          const ok = await askConfirm(t('dialog.unsavedClose'), {
-            title: t('confirm.unsaved'), okText: t('dialog.discardChanges'),
-            cancelText: t('dialog.keepEditing'),
-            danger: true,
-          });
-          if (ok) {
-            state.dirty = false;
-            state.saving = false;
-            window.hoshinoDesktop.confirmClose?.();
-          }
-        } finally {
-          closeDialogPending = false;
-        }
-      });
-    } else {
-      window.addEventListener('beforeunload', e => {
-        if (state.dirty || state.saving) e.returnValue = false;
-      });
-    }
-
     // 通知详情模态框事件
     const notifyDialog = $('notify-detail-dialog');
     const closeNotifyDetail = () => { if (notifyDialog?.open) notifyDialog.close(); };
@@ -4764,26 +4791,6 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (state.debugLogDir) window.hoshinoDesktop?.openPath?.(state.debugLogDir);
     });
 
-    // 自绘悬浮窗口控制按钮
-    $('win-min-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowMinimize?.());
-    $('win-max-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowMaximizeToggle?.());
-    $('win-close-btn')?.addEventListener('click', () => window.hoshinoDesktop?.windowClose?.());
-    $('win-pin-btn')?.addEventListener('click', async () => {
-      const next = !$('win-pin-btn').classList.contains('is-pinned');
-      const pinned = window.hoshinoDesktop?.setAlwaysOnTop
-        ? await window.hoshinoDesktop.setAlwaysOnTop(next)
-        : next;
-      syncPinButton(pinned);
-    });
-    window.hoshinoDesktop?.onWindowStateChanged?.((st) => {
-      syncPinButton(st.alwaysOnTop);
-      document.documentElement.classList.toggle('is-maximized', Boolean(st.maximized));
-      document.documentElement.classList.toggle('is-fullscreen', Boolean(st.fullScreen));
-      if (st.nativeTitleBar !== undefined) {
-        document.documentElement.classList.toggle('native-titlebar', Boolean(st.nativeTitleBar));
-      }
-    });
-
     $('open-cover-picker').addEventListener('click', openCoverPicker);
     $('close-cover-modal').addEventListener('click', () => $('cover-modal').classList.add('hidden'));
 
@@ -4797,10 +4804,6 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       const m = $('preview-wrapper').classList.toggle('mobile-view');
       $('preview-mode-btn').innerHTML = m ? ICON_SVG.mobile : ICON_SVG.desktop;
     });
-    $('theme-btn').addEventListener('click', () => {
-      toggleThemeWithDarkTide(!document.documentElement.classList.contains('dark'));
-    });
-
     // 排序同步（写作台侧边栏 & 文章总览）
     const applySortChange = (by, desc) => {
       state.sortBy = by;
@@ -5230,6 +5233,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       }
     });
     $('start-preview-btn').addEventListener('click', async () => {
+      if (intro && !await intro.previewReady()) return;
       const btn = $('start-preview-btn');
       const labelSpan = btn.querySelector('span');
       const oldText = labelSpan ? labelSpan.textContent : btn.textContent;
@@ -5367,6 +5371,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     $('setting-lang')?.addEventListener('change', (e) => {
       window.hoshinoI18n?.setLang(e.target.value);
+      intro?.translate();
       $('setting-bg-status').textContent = t(document.documentElement.classList.contains('has-custom-bg') ? 'settings.bgCustom' : 'settings.bgDefault');
       loadAiEnvStatus();
       fetchAvailableModels(false);
@@ -5651,6 +5656,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     if (!meta.workspaceValid) {
       renderStartPage();
+      await intro?.loaded(false);
       if (!['settings', 'ai', 'editor'].includes(state.activeView)) switchView('editor');
       return;
     }
@@ -5673,6 +5679,43 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     }
     if (state.activeView === 'media') await loadImages();
     else loadImages().catch(() => {});
+    await intro?.loaded(true);
+  }
+
+  let intro, initialized = false;
+  function appearance(key, value) {
+    if (key === 'theme') toggleThemeWithDarkTide(value === 'dark');
+    if (key === 'mat') document.querySelector('[data-set-material="' + value + '"]').click();
+    if (key === 'accent') applyAccentColor(value);
+    if (key === 'lang') {
+      window.hoshinoI18n.setLang(value);
+      $('setting-lang').value = value;
+      persistPreferences();
+      syncAllCustomSelects();
+      if (initialized) $('setting-lang').dispatchEvent(new Event('change'));
+    }
+    if (key === 'reopen') {
+      prefs.reopen = value;
+      syncPrefs();
+      persistPreferences();
+    }
+  }
+
+  async function enterWorkbench() {
+    if (!initialized) {
+      initCodeMirror();
+      initSplitResizer();
+      initPublishing();
+      setEditorMode(localStorage.getItem('hoshino-studio-editor-mode') || 'split');
+      bindEvents();
+      loadAiConfig();
+      renderAiChatStream();
+      initialized = true;
+    }
+    await loadWorkbenchData();
+    syncAllCustomSelects();
+    requestAnimationFrame(updateRailIndicator);
+    setTimeout(warmUpViewTransition, 1000);
   }
 
   async function init() {
@@ -5701,21 +5744,18 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     syncPinButton(false);
     initMaterials();
 
-    initCodeMirror();
-    initSplitResizer();
+    bindWindowEvents();
     initCustomTooltips();
     enhanceAllSelects();
     initSettings();
-    initPublishing();
-    setEditorMode(localStorage.getItem('hoshino-studio-editor-mode') || 'split');
-    bindEvents();
-    loadAiConfig();
     syncAllCustomSelects();
-    renderAiChatStream();
-    requestAnimationFrame(updateRailIndicator);
-    await loadWorkbenchData();
-    syncAllCustomSelects();
-    setTimeout(warmUpViewTransition, 1000);
+    if (!window.hoshinoDesktop?.inspectWorkspace) {
+      document.body.classList.remove('startup');
+      return enterWorkbench();
+    }
+    intro = createOnboarding({ startup, api, enter: enterWorkbench, appearance,
+      view: switchView, canLeave: () => !publishing && !state.switching && canLeave() });
+    await intro.start();
   }
 
   init().catch((err) => setStatus(t('ui.initFailed', { err: err.message })));
