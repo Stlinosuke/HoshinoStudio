@@ -1,3 +1,4 @@
+import { resolveExecutable, toolEnv } from './runtime.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
@@ -48,13 +49,19 @@ jobs:
 `;
 
 function runGit(workspaceDir, args) {
-  return spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: workspaceDir, encoding: 'utf8', windowsHide: true });
+  const git = resolveExecutable('git');
+  if (!git) return { status: 1, stdout: '', stderr: 'GIT_MISSING' };
+  const result = spawnSync(git, ['-c', 'core.quotePath=false', ...args], { cwd: workspaceDir, encoding: 'utf8', windowsHide: true });
+  if (result.error) return { status: 1, stdout: '', stderr: result.error.code === 'ENOENT' ? 'GIT_MISSING' : result.error.message };
+  return result;
 }
 
 function runGitAsync(workspaceDir, args) {
   return new Promise((resolve) => {
+    const git = resolveExecutable('git');
+    if (!git) return resolve({ status: 1, stdout: '', stderr: 'GIT_MISSING' });
     execFile(
-      'git',
+      git,
       ['-c', 'core.quotePath=false', ...args],
       { cwd: workspaceDir, encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
       (err, stdout = '', stderr = '') => {
@@ -162,7 +169,7 @@ function parseRemoteOutput(stdout) {
 export function getDetailedGitStatus(workspaceDir, brief = false) {
   const res = runGit(workspaceDir, ['status', '--porcelain', '--no-renames', '-z', '-uall']);
   if (res.status !== 0) {
-    return { available: false, uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
+    return { available: false, missingGit: res.stderr === 'GIT_MISSING', uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
   }
   if (brief) return { available: true, count: res.stdout.split('\0').length - 1 };
   const branch = runGit(workspaceDir, ['branch', '--show-current']).stdout.trim() || 'HEAD';
@@ -470,11 +477,15 @@ export function runBuildCheck(workspaceDir) {
       output: '当前工作区未安装 Astro（请先在该目录运行 npm install）',
     };
   }
-  const res = spawnSync(process.execPath, [astroBin, 'build'], {
+  const node = resolveExecutable('node');
+  if (!node) return { ok: false, summary: 'NODE_MISSING', output: 'NODE_MISSING' };
+  const res = spawnSync(node, [astroBin, 'build'], {
     cwd: workspaceDir,
     encoding: 'utf8',
-    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1', NO_COLOR: '1', FORCE_COLOR: '0' },
+    windowsHide: true,
+    env: { ...toolEnv(), ASTRO_TELEMETRY_DISABLED: '1', NO_COLOR: '1', FORCE_COLOR: '0' },
   });
+  if (res.error) return { ok: false, summary: res.error.code === 'ENOENT' ? 'NODE_MISSING' : res.error.message, output: res.error.message };
   const ok = res.status === 0;
   const output = stripAnsi((res.stdout || '') + (res.stderr || '')).trim();
   let summary = '';
@@ -608,13 +619,13 @@ export async function getDetailedGitStatusAsync(workspaceDir, brief = false) {
   if (brief) {
     const res = await runGitAsync(workspaceDir, ['status', '--porcelain', '--no-renames', '-z', '-uall']);
     if (res.status !== 0) {
-      return { available: false, uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
+      return { available: false, missingGit: res.stderr === 'GIT_MISSING', uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
     }
     return { available: true, count: res.stdout.split('\0').length - 1 };
   }
   const res = await runGitAsync(workspaceDir, ['status', '--porcelain=v2', '--branch', '--no-renames', '-z', '-uall']);
   if (res.status !== 0) {
-    return { available: false, uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
+    return { available: false, missingGit: res.stderr === 'GIT_MISSING', uninitialized: /not a git repository/i.test(res.stderr || ''), branch: '', files: [] };
   }
   return { available: true, ...parsePorcelainV2(res.stdout) };
 }

@@ -379,6 +379,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       ...opts,
     });
     const data = await resp.json();
+    if (data.error === 'LOG_UNWRITABLE') throw new Error(t('runtime.logs'));
+    if (data.error === 'NODE_MISSING') throw new Error(t('runtime.node'));
+    if (data.error === 'GIT_MISSING') throw new Error(t('runtime.git'));
+    if (data.summary === 'NODE_MISSING') data.summary = data.output = t('runtime.node');
     if (!resp.ok) throw new Error(data.error || t('ui.reqFailed', { status: resp.status }));
     return data;
   }
@@ -423,7 +427,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       }
       requestAnimationFrame(() => loadPublishCenter());
     } else closeDeploy();
-    if (view === 'settings') renderSettingsView();
+    if (view === 'settings') { renderSettingsView(); loadRuntime(); }
   }
 
   // ---------- CodeMirror 5 专业高亮与折叠编辑器封装 ----------
@@ -2381,7 +2385,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('view-publish').classList.toggle('no-git', !available);
     if (!available) closeDeploy();
     $('git-empty').classList.toggle('hidden', available);
-    $('git-empty-title').textContent = t(gitData?.uninitialized ? 'ui.git' : 'ui.gitError');
+    $('git-empty-title').textContent = t(gitData?.missingGit ? 'runtime.git' : gitData?.uninitialized ? 'ui.git' : 'ui.gitError');
     $('git-branch-info').textContent = '';
 
     document.querySelector('#view-publish .deploy-grid').classList.toggle('hidden', !deployData);
@@ -5367,6 +5371,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       loadAiEnvStatus();
       fetchAvailableModels(false);
       loadDebugConfig();
+      renderRuntime();
       syncMaterial();
       syncAiModelDropdown();
       applyFontPreferences();
@@ -5462,6 +5467,17 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       } catch (err) { await showNotice(err.message); }
     });
 
+    $('runtime-refresh').onclick = () => loadRuntime(true);
+    $('runtime-copy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText($('runtime-command').textContent);
+        setStatus(t('ai.copied'));
+      } catch { showNotice(t('runtime.unavailable')); }
+    };
+    $('open-data-dir').onclick = async () => {
+      if (!await window.hoshinoDesktop?.openDataDirectory()) showNotice(t('runtime.unavailable'));
+    };
+
     // 调试日志设置
     $('setting-debug-logging')?.addEventListener('change', async (e) => {
       const enabled = Boolean(e.target.checked);
@@ -5477,8 +5493,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         await showNotice(err.message);
       }
     });
-    $('setting-open-log-dir')?.addEventListener('click', () => {
-      if (state.debugLogDir) window.hoshinoDesktop?.openPath?.(state.debugLogDir);
+    $('setting-open-log-dir')?.addEventListener('click', async () => {
+      if (!await window.hoshinoDesktop?.openPath?.(state.debugLogDir)) showNotice(t('runtime.logs'));
     });
     $('setting-clear-logs')?.addEventListener('click', async () => {
       await confirmTask(t('confirm.clear'), t('dialog.confirmClearLogs'), t('settings.clearLogs'), async () => {
@@ -5488,6 +5504,76 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
   }
 
+  let runtimeTools = null;
+  let runtimeBusy = false;
+  const runtimeNames = { node: 'Node.js', npm: 'npm', git: 'Git' };
+
+  async function loadRuntime(refresh = false) {
+    if (runtimeBusy) return;
+    runtimeBusy = true;
+    renderRuntime();
+    try {
+      const desktop = window.hoshinoDesktop;
+      runtimeTools = (await (refresh ? desktop.refreshRuntime() : desktop.checkRuntime())).tools;
+    } catch { runtimeTools = {}; }
+    finally { runtimeBusy = false; renderRuntime(); }
+  }
+
+  function renderRuntime() {
+    const results = $('runtime-results');
+    const links = $('runtime-links');
+    results.replaceChildren();
+    links.replaceChildren();
+    $('runtime-refresh').disabled = runtimeBusy;
+    const packages = new Set();
+    for (const [key, label] of Object.entries(runtimeNames)) {
+      const item = runtimeTools?.[key];
+      const status = runtimeBusy || !runtimeTools ? 'checking' : item?.status || 'error';
+      const row = document.createElement('div');
+      row.className = 'settings-row';
+      const info = document.createElement('div');
+      info.className = 'settings-row-info';
+      const name = document.createElement('strong');
+      name.textContent = label + (item?.version ? '   v' + item.version : '');
+      const location = document.createElement('span');
+      location.className = 'muted';
+      location.title = location.textContent = item?.path || '';
+      info.append(name, location);
+      const badge = document.createElement('span');
+      badge.dataset.status = status;
+      badge.textContent = t('runtime.' + status);
+      if (status === 'outdated') badge.textContent += ' · ' + t('runtime.minimum', { v: item.minimum });
+      row.append(info, badge);
+      results.append(row);
+      if (status !== 'ok' && status !== 'checking') packages.add(key === 'git' ? 'Git.Git' : 'OpenJS.NodeJS.LTS');
+    }
+    $('runtime-help').hidden = !packages.size;
+    $('runtime-command').textContent = ['winget', 'install', ...packages].join(' ');
+    for (const pkg of packages) {
+      const git = pkg === 'Git.Git';
+      const row = document.createElement('div');
+      row.className = 'settings-row';
+      const name = document.createElement('strong');
+      name.textContent = git ? 'Git' : 'Node.js / npm';
+      row.append(name);
+      const buttons = document.createElement('div');
+      buttons.className = 'pref-buttons';
+      for (const [key, url] of [
+        ['official', git ? 'https://git-scm.com/install/windows' : 'https://nodejs.org/en/download'],
+        ['mirror', 'https://npmmirror.com/mirrors/' + (git ? 'git-for-windows/' : 'node/')],
+      ]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-soft';
+        button.textContent = t('runtime.' + key);
+        button.onclick = () => window.hoshinoDesktop.openExternal(url);
+        buttons.append(button);
+      }
+      row.append(buttons);
+      links.append(row);
+    }
+  }
+
   function applyDebugConfigState(cfg) {
     if (!cfg) return;
     state.debugEnabled = Boolean(cfg.enabled);
@@ -5495,6 +5581,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if ($('setting-debug-logging')) $('setting-debug-logging').checked = state.debugEnabled;
     if ($('debug-log-path')) {
       const count = Array.isArray(cfg.files) ? cfg.files.length : 0;
+      $('debug-log-path').title = state.debugLogDir;
       $('debug-log-path').textContent = state.debugLogDir
         ? `${state.debugLogDir}${count ? t('settings.debugFilesCount', { n: count }) : ''}`
         : 'debug/logs';
@@ -5549,6 +5636,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     state.workspaceDir = meta.workspaceDir;
     state.workspaceValid = meta.workspaceValid;
     state.appVersion = meta.version;
+    $('data-dir').title = $('data-dir').textContent = meta.appEnvDir;
     if ($('settings-about-ver')) $('settings-about-ver').textContent = `v${meta.version} · ${t('settings.aboutDesc')}`;
     state.workspaces = meta.workspaces || [];
     state.activeWorkspaceId = meta.activeWorkspaceId || '';

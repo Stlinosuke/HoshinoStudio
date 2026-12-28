@@ -1,3 +1,4 @@
+import { resolveExecutable, toolEnv } from '../core/runtime.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -146,15 +147,13 @@ export function startBridgeServer({
   getWorkspace,
   setWorkspace,
   workspaceManager = null,
-  userDataDir = '',
-  appEnvDir = '',
+  paths,
   logger = null,
   onDebugToggle = null,
 }) {
   let previewProc = null;
   let previewWorkspace = '';
-  const resolvedAppEnvDir = appEnvDir || APP_ROOT;
-  const customBgPath = userDataDir ? path.join(userDataDir, 'custom-bg.webp') : '';
+  const { dataDir: resolvedAppEnvDir, customBackgroundPath: customBgPath, envPath: envLocalPath } = paths;
 
   async function waitForPreviewReady(proc, url, timeoutMs = 20000) {
     let exited = false;
@@ -163,6 +162,7 @@ export function startBridgeServer({
     const onData = (chunk) => { logs = (logs + chunk.toString('utf8')).slice(-2000); };
     proc.stdout?.on('data', onData);
     proc.stderr?.on('data', onData);
+    proc.once('error', err => { exited = true; logs = err.message; });
     proc.once('exit', (code) => { exited = true; exitCode = code; });
 
     const deadline = Date.now() + timeoutMs;
@@ -235,6 +235,7 @@ export function startBridgeServer({
         if (logger) {
           logger.setEnabled(enabled, { workspace: ws || '' });
         }
+        if (enabled && !logger?.isEnabled()) return sendJson(res, 500, { error: 'LOG_UNWRITABLE' });
         onDebugToggle?.(enabled);
         return sendJson(res, 200, logger ? logger.getStatus() : { enabled, logDir: '', logFile: '', files: [] });
       }
@@ -317,7 +318,7 @@ export function startBridgeServer({
       // 3.5 AI 密钥状态与自动读取模型（独立于工作区，读取管理器目录 .env.local）
       const wsEnv = pathname.startsWith('/api/ai/') ? loadManagerEnv(resolvedAppEnvDir) : {};
       const serverKey = (wsEnv.DEEPSEEK_API_KEY || wsEnv.AI_API_KEY || '').trim();
-      const envLocalPath = path.join(resolvedAppEnvDir, '.env.local');
+
 
       if (method === 'GET' && pathname === '/api/ai/config-status') {
         return sendJson(res, 200, {
@@ -526,18 +527,25 @@ export function startBridgeServer({
             try { previewProc.kill(); } catch {}
           }
           previewWorkspace = ws;
-          previewProc = spawn(process.execPath, [astroBin, 'dev', '--port', '4321', '--host', '127.0.0.1'], {
+          const node = resolveExecutable('node');
+          if (!node) return sendJson(res, 400, { error: 'NODE_MISSING' });
+          const child = previewProc = spawn(node, [astroBin, 'dev', '--port', '4321', '--host', '127.0.0.1'], {
             cwd: ws,
             stdio: ['ignore', 'pipe', 'pipe'],
-            env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
+            windowsHide: true,
+            env: { ...toolEnv(), ASTRO_TELEMETRY_DISABLED: '1' },
           });
           previewProc.stdout?.on('data', (chunk) => logger?.info('preview', chunk.toString('utf8').trim()));
           previewProc.stderr?.on('data', (chunk) => logger?.warn('preview', chunk.toString('utf8').trim()));
-          previewProc.on('exit', (code) => {
-            logger?.info('preview', `预览服务已退出 (code=${code})`);
-            previewProc = null;
+          child.once('error', err => {
+            logger?.error('preview', err.message);
+            if (child === previewProc) previewProc = null;
           });
-          await waitForPreviewReady(previewProc, targetUrl, 20000);
+          child.on('exit', (code) => {
+            logger?.info('preview', `预览服务已退出 (code=${code})`);
+            if (child === previewProc) previewProc = null;
+          });
+          await waitForPreviewReady(child, targetUrl, 20000);
         }
         return sendJson(res, 200, { url: 'http://localhost:4321', ready: true });
       }

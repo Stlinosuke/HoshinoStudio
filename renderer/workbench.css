@@ -526,3 +526,18 @@ html.glass-economy .hs-dust { animation: none; opacity: 0.75; }
   }
   .hs-steam, .hs-dust { animation: none !important; opacity: 0.75; }
 }
+
+#runtime-card { margin-top: 12px; }
+#runtime-card .settings-row-info, #data-dir, #debug-log-path { min-width: 0; }
+#view-settings :is(#data-dir, #debug-log-path, #runtime-results .muted) {
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap;
+}
+#runtime-results [data-status] { flex-shrink: 0; font-size: var(--fs-sm); }
+#runtime-results [data-status]::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  margin-right: 7px; background: #de943d; vertical-align: middle;
+}
+#runtime-results [data-status="ok"]::before { background: #39ac81; }
+#runtime-results [data-status="checking"]::before { background: currentColor; }
+#runtime-help[hidden] { display: none; }
+#runtime-command { overflow-wrap: anywhere; user-select: text; }

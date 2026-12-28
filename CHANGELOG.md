@@ -3,6 +3,27 @@
 All notable changes to **HoshinoStudio Desktop** will be documented in this file.
 本项目由用户策划，并由 **Gemini & GPT 交叉维护**（交接上下文见 [COLLAB_LOG.md](./COLLAB_LOG.md)）。
 
+## [2.1.0-alpha.2] - 2026-12-28 [by GPT]
+
+### Changed
+- Windows x64 保留 Setup 安装向导，便携版改用 ZIP，取消单文件自解压 EXE。完整解压一次后双击 HoshinoStudio/HoshinoStudio.exe 即可启动，两种版本继续共享用户数据。
+- 按版本输出安装包、便携包和 SHA256SUMS.txt。生成 ZIP 时校验目录结构、全部文件内容和压缩包完整性。
+- 新增 Windows 默认打开方式的三次启动计时与可见性验收。
+
+## [2.1.0-alpha.1] - 2026-12-28 [by GPT]
+
+### Added
+- 新增 Windows x64 安装向导、便携版、解包试跑与包体审计，加入多尺寸图标及 sharp 原生模块解包。
+- 「通用与调试」增加用户数据目录、三语运行环境体检、复检、下载与 winget 安装引导。
+
+### Changed
+- 开发态在项目根目录保存配置、壁纸、密钥和日志。发行版共享 userData，卸载默认保留数据，旧配置保持原位。
+
+### Fixed
+- 修复 Windows 便携版启动后主窗口可能一直隐藏的问题。初始窗口直接可见，延时复查时保留用户的最小化选择。
+- Astro 预览与构建改用系统 Node.js。Git 与体检共用可执行文件解析，日志目录不可写时提示错误。
+- 固定 Git 测试提交的作者日期，避免相对时间跨秒造成快照误报。
+
 ## [2.0.4] - 2026-12-27 [by Gemini & GPT]
 
 ### Added

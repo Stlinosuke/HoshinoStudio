@@ -1,15 +1,22 @@
 {
   "name": "hoshino-studio-desktop",
-  "version": "2.0.4",
+  "version": "2.1.0-alpha.2",
   "private": true,
+  "author": "Stlinosuke",
   "type": "module",
   "main": "electron/main.mjs",
   "description": "HoshinoStudio Desktop — 独立多工作区 Astro 博客桌面写作与管理启动器 (Electron)",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "test": "node --test tests/preview.test.mjs tests/workbench.test.mjs tests/i18n.test.mjs",
-    "check": "node --check electron/desktop.mjs && node --check electron/main.mjs && node --check electron/preload.cjs && node --check core/logger.mjs && node --check core/git.mjs && node --check core/posts.mjs && node --check server/bridge.mjs && node --check renderer/i18n.js && node --check renderer/preview.js && node --check core/images.mjs && node --check renderer/preferences.js && node --check renderer/publishing.js && node --check renderer/app.js && node --test tests/i18n.test.mjs"
+    "test": "node --test tests/preview.test.mjs tests/workbench.test.mjs tests/i18n.test.mjs tests/app-paths.test.mjs tests/runtime.test.mjs tests/package.test.mjs",
+    "check": "node --check scripts/package-portable.mjs && node --check scripts/release.mjs && node --check core/runtime.mjs && node --check core/app-paths.mjs && node --check scripts/audit-package.mjs && node --check electron/desktop.mjs && node --check electron/main.mjs && node --check electron/preload.cjs && node --check core/logger.mjs && node --check core/git.mjs && node --check core/posts.mjs && node --check server/bridge.mjs && node --check renderer/i18n.js && node --check renderer/preview.js && node --check core/images.mjs && node --check renderer/preferences.js && node --check renderer/publishing.js && node --check renderer/app.js && node --test tests/i18n.test.mjs",
+    "dist:dir": "electron-builder --win --dir --x64 --publish never && node scripts/release.mjs dir",
+    "dist:nsis": "electron-builder --win nsis --x64 --publish never && node scripts/release.mjs nsis",
+    "dist:portable": "electron-builder --win --dir --x64 --publish never && node scripts/release.mjs portable",
+    "dist": "electron-builder --win nsis --x64 --publish never && node scripts/release.mjs all",
+    "audit:package": "node scripts/audit-package.mjs",
+    "verify:portable": "powershell.exe -NoProfile -File scripts/verify-portable.ps1 -Runs 3 -CloseAfterCheck"
   },
   "dependencies": {
     "codemirror": "^5.65.19",
@@ -19,6 +26,11 @@
     "sharp": "^0.34.3"
   },
   "devDependencies": {
-    "electron": "^35.2.1"
-  }
+    "7zip-bin": "5.2.0",
+    "@electron/asar": "3.4.1",
+    "electron": "^35.2.1",
+    "electron-builder": "26.0.12",
+    "yauzl": "2.10.0"
+  },
+  "productName": "HoshinoStudio"
 }

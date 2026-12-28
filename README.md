@@ -2,6 +2,14 @@
 
 基于 **Electron** 打造的轻量级多工作区 Astro 博客桌面工作台与启动器。
 
+## Windows x64 发行版
+
+- 选择 Setup 安装向导可自定义安装目录并创建快捷方式。便携版请右键点击 Portable ZIP，选择「全部解压」，然后双击 HoshinoStudio 文件夹内的 HoshinoStudio.exe。请保留同目录下的资源和 DLL。
+- 升级便携版时先退出 HoshinoStudio，将新 ZIP 解压到空目录，确认启动后再移除旧程序。移动时请移动整个 HoshinoStudio 文件夹。
+- 两种发行版共享 Electron 用户数据目录，通常为 %APPDATA%\HoshinoStudio。卸载默认保留配置、工作区列表、壁纸和密钥。便携版不会把这些数据放在 exe 旁边。
+- 在「设置 → 通用与调试」查看实际数据及日志目录，检查 Node.js、npm、Git 的版本与路径。建议至少使用 Node.js 22.12.0、npm 10 和 Git 2.30。工具需单独安装，各博客还需自行安装匹配的 Astro 依赖。新安装后可重新检测，仍未识别时重启应用。
+- 开发时配置、.env.local、custom-bg.webp 和 debug/logs 位于本项目根目录。旧版配置保留在原处，不自动迁移。安装版与便携版请避免同时编辑同一份配置。
+
 ## AI 配置
 
 开发时仅从管理器根目录的 `.env.local` 读取 `DEEPSEEK_API_KEY` 或 `AI_API_KEY`，打包后使用 Electron 用户数据目录。设置页显示实际路径，可生成模板。原先使用博客密钥的用户需要在管理器单独配置。请勿提交密钥。
@@ -13,7 +21,7 @@
 
 ## 核心特性
 
-- **Windows 窗口**使用标准系统标题栏。下方工具栏保留工作区、主题与置顶操作，玻璃效果在应用内部呈现。
+- **Windows 窗口**采用单层一体标题栏，工作区、主题与置顶操作和系统窗口按钮同行，保留原生贴靠布局。
 - **字体设置**首次展开菜单时读取本机字体，可用中英文名称搜索，例如「楷体」或 `KaiTi`。安装新字体后，请重启应用刷新列表。
 - **设置**支持自定义强调色、导入导出偏好、文章默认值与图片命名。自动保存默认关闭，可选择停笔 3 秒、10 秒或每 30 秒写入本地。导出的 JSON 不含工作区列表、服务地址和密钥。
 - **版本与部署**可预览改动摘要或源码差异。勾选以文件为单位，提交选中文件在磁盘上的全部改动，保留其他文件的暂存状态。「仅本地存档」只创建提交。「保存并发布」默认先检查当前工作区构建，再提交和推送。部署结果请到对应平台确认。
@@ -30,6 +38,25 @@
 ## 启动方式
 
 ```powershell
-npm install
+npm ci
 npm start
 ```
+
+
+## 在 Windows 构建
+
+在项目根目录运行 npm run check 和 npm test。首次打包需要联网获取 Electron 和 NSIS 工具。
+
+| 命令 | 产物或检查 |
+| --- | --- |
+| npm run dist:dir | dist/win-unpacked 试运行目录 |
+| npm run dist:nsis | Windows 安装向导 |
+| npm run dist:portable | 生成完整程序目录的 ZIP 便携版 |
+| npm run dist | 生成 Setup EXE、Portable ZIP 和 SHA256SUMS.txt，不上传 |
+| npm run audit:package | 复核 ASAR、原生模块、敏感文件、发行哈希及 ZIP 内容 |
+
+关闭现有实例后执行 npm run verify:portable。脚本校验 ZIP，解压到含中文与空格的临时路径，按 Windows 默认方式打开 3 次并正常关闭。计时使用当前用户配置，期间请勿最小化窗口或编辑文章。首次绘制指标来自窗口客户区的图像采样，后台任务可能仍在运行。
+
+使用安装向导可以选择含空格的目录。自动化安装时请给 /D 的路径值加双引号，例如 /D="D:\My Apps\HoshinoStudio"。
+
+每条打包命令结束时自动运行包体审计。正式分发请运行 npm run dist 并只取 dist/release/版本号/ 中的三项文件。使用 PowerShell 的 Get-FileHash -Algorithm SHA256 配合文件路径，对照 SHA256SUMS.txt 验证下载内容。未配置信任证书的构建可能触发 Windows 安全提示。

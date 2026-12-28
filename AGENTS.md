@@ -1,6 +1,6 @@
 # AGENTS.md — HoshinoStudio Desktop 工程宪章与架构指南
 
-> 本文件面向所有参与维护 `HoshinoStudio-Desktop` 的 AI 助手（Gemini / Antigravity、GPT / Codex 等）。
+> 本文件面向所有参与维护 `HoshinoStudio` 的 AI 助手（Gemini / Antigravity、GPT / Codex 等）。
 > **维护约定**：架构升级或目录结构变化时，必须同步更新本文件、`COLLAB_LOG.md` 与 `CHANGELOG.md`。
 
 ---
@@ -12,6 +12,12 @@
 - **Git 提交格式**：统一采用 Conventional Commits「**英文前缀: 简洁中文说明**」（如 `feat: 新增 xxx`、`fix: 修复 xxx`、`docs: 更新 xxx`）。
 - **CHATLOG 持续同步**：每轮对话结束顺手更新 `CHATLOG.md`，连续同主题合并精炼。
 
+### 里程碑与历史查询
+
+- 当前维护基线为 `v2.1.0-alpha.2`。用 `git log main --first-parent --oneline` 查看精简后的里程碑。后续同一版本的实现、验证与版本说明尽量在推送前整理成一条提交。
+- 2026-12-28 整理了截至 `v2.0.4` 的历史。既有标签仍指向原提交，旧提交号可从标签历史查询。核对历史版本时比较 Git 树或文件内容，不能只比较提交号。
+- 旧克隆同步前先保存本地改动，检查分支分叉，避免将旧历史重新合入 main。此次整理的授权仅限本轮，后续改写已发布历史需另行确认。
+
 ---
 
 ## 1. Electron 安全与多工作区铁律
@@ -19,7 +25,7 @@
 - **进程安全隔离**：BrowserWindow 必须启用 `contextIsolation: true`、`nodeIntegration: false`，渲染进程仅通过 `electron/preload.cjs` 暴露的受控 `window.hoshinoDesktop` API 与主进程通信。
 - **动态多工作区原则**：严禁在代码中硬编码单一博客路径（如 `HoshinoHotel`）或个人用户名！所有核心引擎函数必须从当前激活的 `workspaceDir` 动态解析目录，且执行任何文件读写/删除前必须校验目标路径位于 `workspaceDir` 内部（防路径穿越）。
 - **密钥与文章资产保护**：
-  - AI API Key 统一存于**管理器目录的 `.env.local`**（开发期为 `HoshinoStudio-Desktop/.env.local`，已加入 `.gitignore`；打包后为 Electron `userData/.env.local`，不读取博客配置或 `.env`），仅存于主进程内存，绝不写入浏览器 `localStorage`，绝不下发给渲染进程。
+  - AI API Key 统一存于**管理器目录的 `.env.local`**（开发期为 `HoshinoStudio/.env.local`，已加入 `.gitignore`；打包后为 Electron `userData/.env.local`，不读取博客配置或 `.env`），仅存于主进程内存，绝不写入浏览器 `localStorage`，绝不下发给渲染进程。
   - 修改桌面端代码时，未经明确允许，禁止修改用户工作区 `src/content/posts/` 下的文章资产。
 
 ---
@@ -34,28 +40,39 @@
 ## 3. 工程结构图
 
 ```text
-HoshinoStudio-Desktop/
+HoshinoStudio/
 ├── AGENTS.md               # 本文件：桌面端规则、安全边界与架构地图
 ├── COLLAB_LOG.md           # Gemini × GPT 多 AI 协作交接日志
 ├── CHANGELOG.md            # 独立 SemVer 版本日志（从 v1.0.0 起）
 ├── CHATLOG.md              # 仅本地保留的记忆恢复面板，已被 Git 忽略
 ├── README.md               # 启动与功能说明
 ├── package.json            # 依赖与启动脚本
+├── electron-builder.yml    # Windows x64 安装版与便携版配置
+├── build/icon.ico          # 多尺寸 Windows 图标
+├── scripts/audit-package.mjs # ASAR、原生依赖与发行完整性审计
+├── scripts/package-portable.mjs # 7-Zip 封装及逐项哈希比对
+├── scripts/release.mjs      # 按版本归档 Setup、ZIP 与校验清单
+├── scripts/verify-portable.ps1 # Windows Shell 普通启动计时
+├── tests/package.test.mjs   # 路径、ZIP 完整性与校验清单回归
 ├── electron/
-│   ├── main.mjs            # Electron 主进程（Windows 标准窗口 / 置顶固定 / 多工作区配置 / 多语原生右键菜单 / IPC）
-│   ├── desktop.mjs         # 系统窗口参数与本机字体家族枚举缓存
+│   ├── main.mjs            # Electron 主进程（Windows 单层一体标题栏 / 路径分流 / 运行环境体检 / 置顶固定 / 多工作区配置 / 多语原生右键菜单 / IPC）
+│   ├── desktop.mjs         # 原生标题栏叠加参数，字体由渲染层 queryLocalFonts() 探测
 │   ├── preload.cjs         # 安全预加载桥（contextBridge 暴露窗口控制与桌面原生能力）
 │   ├── icon.svg            # 高对比度任务栏图标源图
 │   └── icon.png            # 窗口与任务栏应用图标
-├── core/                   # 动态多工作区核心引擎（所有函数接收 workspaceDir）
+├── core/                   # 动态多工作区引擎、应用路径与系统环境
+│   ├── app-paths.mjs       # 应用配置、密钥、日志与壁纸路径
+│   ├── runtime.mjs         # 系统工具路径解析与版本探测
 │   ├── workspace.mjs       # 工作区路径校验、管理器 .env.local 读取、Typora 启动
 │   ├── posts.mjs           # 文章读写 / Front-matter / 字数统计
 │   ├── images.mjs          # sharp 自动压 WebP / 图片引用扫描
 │   ├── friends.mjs         # friends.json 读写
-│   ├── logger.mjs          # 后台调试日志（自动脱敏密钥，默认输出至 软件目录/debug/logs）
+│   ├── logger.mjs          # 后台调试日志（自动脱敏密钥，开发态项目根目录、打包态 userData 下的 debug/logs）
 │   └── git.mjs             # 可视化 Git 分支管理 / 垂直时间线 / Diff / Stage / Commit / Push / Revert / Reset
 ├── server/
 │   └── bridge.mjs          # 内嵌于主进程的 127.0.0.1 本地 HTTP 桥（零外部端口暴露，随机空闲端口）
+├── tests/app-paths.test.mjs # 路径隔离及日志故障测试
+├── tests/runtime.test.mjs   # 工具解析、版本、超时与缓存
 ├── tests/i18n.test.mjs     # 三语字典对齐、HTML/JS 键名与防硬编码中文静态检查
 ├── tests/workbench.test.mjs # 偏好、文章与媒体、分支合并与本地仓库发布回归
 ├── tests/preview.test.mjs  # 预览源码区间、移动与语法保护回归
@@ -90,10 +107,21 @@ HoshinoStudio-Desktop/
 
 - `renderer/studio.css` 的常驻控件和分组卡片用渐变、底色与内阴影表现材质。正文与预览保留独立底板。实时模糊仅用于 `.glass-surface` 浮层与小样、覆盖内容的抽屉和壁纸上的顶栏、导航及侧栏。列表滚动项不单独添加模糊或光效监听。
 - `initMaterials` 绑定静态控件，`showMenu` 给动态菜单绑定 `trackGlass`。滑块拖动时仅更新小样，确认后统一更新根变量并保存。性能模式暂停实时模糊与指针光效，保留用户调节值。
-- 本地桥每次启动使用随机端口。材质通过 `window:getState` 和 `window:setMaterial` 跨启动读写，保存在 `userData/hoshino-studio-config.json`。主进程只接受应用主帧传入的 `soft`、`crystal`、`frosted`。可选的 `glass` 对象由 `parseGlassOptions` 校验，含整数 `transparency`（0–80）、`blur`（0–32）以及布尔值 `highlights`、`performance`。当前来源的 `localStorage` 用于首屏与旧偏好兼容，旧值 `liquid` 对应 `soft`。
+- 本地桥每次启动使用随机端口。材质通过 `window:getState` 和 `window:setMaterial` 跨启动读写，保存在当前数据目录的 hoshino-studio-config.json。主进程只接受应用主帧传入的 `soft`、`crystal`、`frosted`。可选的 `glass` 对象由 `parseGlassOptions` 校验，含整数 `transparency`（0–80）、`blur`（0–32）以及布尔值 `highlights`、`performance`。当前来源的 `localStorage` 用于首屏与旧偏好兼容，旧值 `liquid` 对应 `soft`。
 - `window:preferences` 将偏好白名单写入现有配置。JSON 迁移包含写作、媒体、外观、字体映射（`fontMap` 与旧版 `fonts` 索引兼容）、默认模型等选项，排除工作区列表、服务地址和密钥。导入时同步校验材质和字体选项。
 - Windows 下主窗口通过 `electron/desktop.mjs` 采用 `titleBarStyle: 'hidden'` + `titleBarOverlay`（透明底色、高度 44px、不透明宿主），保留 DWM 原生圆角、阴影、最大化动画与 Snap Layouts，左上角保留品牌图标与圆角胶囊工作区按钮，右侧通过 `env(titlebar-area-width)` 自适应避让系统三键；`html.native-titlebar` 隐藏自绘三键，玻璃材质保留在应用内。
 - 字体系统通过动态 `@font-face` + `unicode-range` 隔离中英文（默认 `Google Sans / Segoe UI` + `MiSans`，编辑器 `JetBrains Mono` + `MiSans`）。严禁调用子进程（如 `powershell.exe`）枚举字体；首次打开字体菜单通过 Chromium `window.queryLocalFonts()` 懒加载并缓存（主进程 `defaultSession` 仅对本地 `127.0.0.1` 来源静默放行 `local-fonts` 权限），不可用时降级至纯前端 Canvas 预设探测。下拉框采用「推荐字体（未搜索时隐藏未安装项）+ 其他本机字体（中文槽位 CJK 优先排序）」，支持中英文别名检索、`fontMap` 持久化及内层 `.select-scroll` 滚动。
 - `switchView` 只切换可见性，保持页面底板不动。工作区切换复用 `#ws-transition` 全窗遮罩。设置导航的末栏补白按最后一个子元素测量，调整分组时应保留末栏内容在容器末尾。
 - `askConfirm` 使用独立的原生 `#confirm-dialog`。需要阻止异步重复操作时传入 `run` 或使用 `confirmTask`。`#text-dialog` 保留给输入和普通提示。更新版本时同步检查三语 `pref.notes`。
 - 根目录执行 `npm run check` 检查桌面端语法。视觉与交互回归使用临时博客和隔离的 Electron 用户配置。
+
+
+## 6. Windows 打包与环境体检
+
+- 使用 app.isPackaged 选择业务数据根目录。开发态为项目根目录，发行版统一使用 Electron userData。保留原配置，不跨环境迁移，不回退到安装目录。静态资源按模块相对路径读取。
+- 系统 Node.js 和 Git 共用 core/runtime.mjs 解析结果。Astro 预览和构建显式设置工作区 cwd，禁止使用 Electron 的 process.execPath 启动 Astro。Windows 体检经系统 Node.js 执行 npm-cli.js。
+- 主帧通过 preload 调用 checkRuntime、refreshRuntime 和 openDataDirectory。体检按需并发，单项 3 秒超时，缓存 5 分钟。
+- 运行 npm run dist:dir 试跑，npm run dist 生成 Setup EXE 与 Portable ZIP，核验自动包体审计、sharp、临时博客预览、三语设置和卸载数据保留。避免提交 dist、开发配置、壁纸和密钥。
+- 正式发行目录为 dist/release/版本号/，保留单层 HoshinoStudio/ ZIP 根目录，SHA256SUMS.txt 包含两项。分发前在同一轮构建上运行 npm run audit:package。
+- 本地保留 dist/win-unpacked 供审计比对，旧版产物和对应校验清单放入 dist/archive/版本号/。清理构建副本前先核对哈希。build/icon.ico 是打包输入，需纳入版本管理。
+- 关闭已有实例后运行 npm run verify:portable，记录三次普通启动的窗口可见与客户区首次绘制时间。该专项验收从发行 ZIP 解压，使用 Windows Shell 和默认配置，不附加调试器或强制显示，不进行文章操作。其他功能回归继续使用临时博客与隔离配置。

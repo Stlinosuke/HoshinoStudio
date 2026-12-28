@@ -1,0 +1,34 @@
+appId: com.stlinosuke.hoshinostudio
+productName: HoshinoStudio
+asar: true
+directories:
+  output: dist
+  buildResources: build
+files:
+  - electron/**/*
+  - core/**/*
+  - renderer/**/*
+  - server/**/*
+  - package.json
+  - "!**/.env*"
+  - "!**/{CHATLOG,COLLAB_LOG,AGENTS}.md"
+  - "!{debug,tests,dist}/**/*"
+  - "!**/*.map"
+  - "!**/{hoshino-studio-config.json,custom-bg.webp}"
+asarUnpack:
+  - node_modules/sharp/**/*
+  - node_modules/@img/**/*
+  - node_modules/detect-libc/**/*
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  artifactName: HoshinoStudio-Setup-${version}-${arch}.${ext}

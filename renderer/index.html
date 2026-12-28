@@ -1019,9 +1019,15 @@
             <div class="settings-row">
               <div class="settings-row-info">
                 <strong data-i18n="settings.debugLog">后台调试日志</strong>
-                <span id="debug-log-desc" class="muted" data-i18n="settings.debugLogDesc">记录后台请求、Git 与异常日志，默认保存至软件目录/debug/logs</span>
+                <span id="debug-log-desc" class="muted" data-i18n="settings.debugLogDesc"></span>
               </div>
               <input id="setting-debug-logging" type="checkbox" class="fl-switch" />
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-info"><strong data-i18n="runtime.data"></strong>
+                <span class="muted" id="data-dir"></span>
+              </div>
+              <button type="button" class="btn btn-soft" id="open-data-dir" data-i18n="runtime.open"></button>
             </div>
             <div class="settings-row">
               <div class="settings-row-info">
@@ -1032,6 +1038,22 @@
                 <button id="setting-open-log-dir" type="button" class="btn btn-soft" data-i18n="settings.openLogDir">打开日志目录</button>
                 <button id="setting-clear-logs" type="button" class="btn btn-soft" data-i18n="settings.clearLogs">清空日志</button>
               </div>
+            </div>
+          </div>
+
+          <div class="settings-group" id="runtime-card">
+            <div class="settings-row">
+              <strong data-i18n="runtime.title"></strong>
+              <button class="btn btn-soft" type="button" id="runtime-refresh" data-i18n="runtime.refresh"></button>
+            </div>
+            <div id="runtime-results" aria-live="polite"></div>
+            <div id="runtime-help" hidden>
+              <div id="runtime-links"></div>
+              <div class="settings-row">
+                <code id="runtime-command"></code>
+                <button type="button" class="btn btn-soft" id="runtime-copy" data-i18n="runtime.copy"></button>
+              </div>
+              <div class="settings-row muted" data-i18n="runtime.hint"></div>
             </div>
           </div>
 

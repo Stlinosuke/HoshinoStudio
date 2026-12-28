@@ -1,3 +1,5 @@
+import { resolveAppPaths } from '../core/app-paths.mjs';
+import { checkRuntime } from '../core/runtime.mjs';
 import { getTitleBarOverlay, windowChrome } from './desktop.mjs';
 import { preferences } from '../renderer/preferences.js';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell } from 'electron';
@@ -30,13 +32,16 @@ let logger = null;
 let forceClosing = false;
 let configState = { workspaces: [], activeWorkspaceId: '' };
 
-function getConfigPath() {
-  return path.join(app.getPath('userData'), 'hoshino-studio-config.json');
-}
+const paths = resolveAppPaths({
+  isPackaged: app.isPackaged,
+  appRoot: app.getAppPath(),
+  userDataDir: app.getPath('userData'),
+});
+app.setAppUserModelId('com.stlinosuke.hoshinostudio');
 
 function loadConfig() {
   try {
-    const raw = JSON.parse(fs.readFileSync(getConfigPath(), 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(paths.configPath, 'utf8'));
     if (Array.isArray(raw.workspaces)) {
       const valid = raw.workspaces.filter((w) => w && w.dir && fs.existsSync(w.dir));
       const activeId = valid.some((w) => w.id === raw.activeWorkspaceId)
@@ -67,7 +72,7 @@ function loadConfig() {
 
 function persistConfig() {
   try {
-    fs.writeFileSync(getConfigPath(), JSON.stringify(configState, null, 2), 'utf8');
+    fs.writeFileSync(paths.configPath, JSON.stringify(configState, null, 2), 'utf8');
     return true;
   } catch {
     return false;
@@ -160,7 +165,8 @@ function createWindow(port) {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    show: false,
+    // On Windows the first paint may be deferred indefinitely for a hidden window.
+    show: nativeTitleBar,
     ...windowChrome(initialDark),
     title: 'HoshinoStudio Desktop',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
@@ -173,10 +179,18 @@ function createWindow(port) {
     },
   });
 
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
+  const win = mainWindow;
+  function ensureStartupVisibility() {
+    if (win.isDestroyed() || win.isMinimized() || win.isVisible()) return;
+    win.show();
+  }
+  // A launcher may start the process hidden. Check once even if first paint never arrives.
+  const revealTimer = setTimeout(ensureStartupVisibility, 1800);
+  win.once('closed', () => clearTimeout(revealTimer));
+  win.once('ready-to-show', () => {
+    ensureStartupVisibility();
     emitWindowState();
-    logger?.info('window', '主窗口就绪并显示');
+    logger?.info('window', '主窗口首帧就绪', { visible: win.isVisible() });
   });
 
   mainWindow.on('close', (event) => {
@@ -328,7 +342,7 @@ ipcMain.handle('workspace:pick', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
     title: tr.pickWs,
     properties: ['openDirectory'],
-    defaultPath: workspaceManager.getActiveDir() || path.resolve(__dirname, '..', '..'),
+    defaultPath: workspaceManager.getActiveDir() || app.getPath('documents'),
   });
   if (res.canceled || !res.filePaths[0]) return null;
   return res.filePaths[0];
@@ -345,7 +359,7 @@ ipcMain.handle('dialog:pickImage', async () => {
   const fp = res.filePaths[0];
   const stat = fs.statSync(fp);
   if (stat.size > 20 * 1024 * 1024) throw new Error(tr.imgTooLarge);
-  const outPath = path.join(app.getPath('userData'), 'custom-bg.webp');
+  const outPath = paths.customBackgroundPath;
   try {
     const sharp = (await import('sharp')).default;
     // 一次性预处理为轻量 1920px WebP + 极轻度柔化，运行时零全屏模糊开销
@@ -379,22 +393,24 @@ function validArticle(event, target) {
   } catch { return false; }
 }
 
-function managerEnvDir() {
-  return app.isPackaged ? app.getPath('userData') : path.resolve(__dirname, '..');
-}
+ipcMain.handle('runtime:check', (event, refresh) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame) return null;
+  return checkRuntime(refresh === true);
+});
 
-function appInstallDir() {
-  return app.isPackaged ? path.dirname(app.getPath('exe')) : path.resolve(__dirname, '..');
-}
+ipcMain.handle('shell:openDataDirectory', async (event) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame) return false;
+  return !(await shell.openPath(paths.dataDir));
+});
 
 ipcMain.handle('shell:openPath', async (event, target) => {
   if (event.senderFrame !== mainWindow?.webContents.mainFrame || typeof target !== 'string') return false;
   const logDir = logger?.getLogDir();
   if (logDir && target === logDir) {
     const ensured = logger.ensureLogDir();
-    return !(await shell.openPath(ensured));
+    return Boolean(ensured) && !(await shell.openPath(ensured));
   }
-  const known = [managerEnvDir(), path.join(managerEnvDir(), '.env.local'), ...configState.workspaces.map(w => w.dir)];
+  const known = [paths.dataDir, paths.envPath, ...configState.workspaces.map(w => w.dir)];
   if (!known.includes(target) && !validArticle(event, target)) return false;
   return !(await shell.openPath(target));
 });
@@ -484,11 +500,8 @@ ipcMain.on('context-menu:show', (event, payload = {}) => {
 
 app.whenReady().then(async () => {
   loadConfig();
-  const userDataDir = app.getPath('userData');
-  const appEnvDir = managerEnvDir();
   logger = createDebugLogger({
-    baseDir: appInstallDir(),
-    fallbackDir: userDataDir,
+    logDir: paths.logDir,
     enabled: Boolean(configState.debugLogging),
   });
   process.on('uncaughtException', (err) => {
@@ -508,8 +521,7 @@ app.whenReady().then(async () => {
     getWorkspace: () => workspaceManager.getActiveDir(),
     setWorkspace: (dir) => workspaceManager.addOrActivate(dir),
     workspaceManager,
-    userDataDir,
-    appEnvDir,
+    paths,
     logger,
     onDebugToggle: (enabled) => {
       configState.debugLogging = Boolean(enabled);

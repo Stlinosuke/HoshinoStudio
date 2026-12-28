@@ -40,32 +40,21 @@ function ensureWritableDir(dir) {
   }
 }
 
-export function createDebugLogger({ baseDir, fallbackDir = '', enabled = false } = {}) {
-  let isDebugEnabled = Boolean(enabled);
-  const primaryDir = path.join(baseDir, 'debug', 'logs');
-  const backupDir = fallbackDir ? path.join(fallbackDir, 'debug', 'logs') : primaryDir;
-  let activeLogDir = primaryDir;
-
+export function createDebugLogger({ logDir, enabled = false } = {}) {
+  let isDebugEnabled = Boolean(enabled) && ensureWritableDir(logDir);
   function resolveLogDir() {
-    if (ensureWritableDir(primaryDir)) {
-      activeLogDir = primaryDir;
-      return activeLogDir;
-    }
-    if (backupDir !== primaryDir && ensureWritableDir(backupDir)) {
-      activeLogDir = backupDir;
-      return activeLogDir;
-    }
-    return activeLogDir;
+    return ensureWritableDir(logDir) ? logDir : null;
   }
 
   function getCurrentLogFile() {
-    return path.join(activeLogDir, `studio-${formatDate(new Date())}.log`);
+    return path.join(logDir, `studio-${formatDate(new Date())}.log`);
   }
 
   function writeLine(level, scope, message, meta) {
     if (!isDebugEnabled) return false;
     try {
       const dir = resolveLogDir();
+      if (!dir) return false;
       const file = path.join(dir, `studio-${formatDate(new Date())}.log`);
       const ts = formatTimestamp(new Date());
       const cleanLevel = String(level || 'INFO').toUpperCase();
@@ -82,12 +71,12 @@ export function createDebugLogger({ baseDir, fallbackDir = '', enabled = false }
 
   function listLogs() {
     try {
-      if (!fs.existsSync(activeLogDir)) return [];
+      if (!fs.existsSync(logDir)) return [];
       return fs
-        .readdirSync(activeLogDir)
+        .readdirSync(logDir)
         .filter((f) => f.endsWith('.log'))
         .map((name) => {
-          const full = path.join(activeLogDir, name);
+          const full = path.join(logDir, name);
           const stat = fs.statSync(full);
           return { name, size: stat.size, mtime: stat.mtime.toISOString() };
         })
@@ -100,11 +89,11 @@ export function createDebugLogger({ baseDir, fallbackDir = '', enabled = false }
   function clearLogs() {
     let removed = 0;
     try {
-      if (!fs.existsSync(activeLogDir)) return 0;
-      for (const name of fs.readdirSync(activeLogDir)) {
+      if (!fs.existsSync(logDir)) return 0;
+      for (const name of fs.readdirSync(logDir)) {
         if (!name.endsWith('.log')) continue;
         try {
-          fs.unlinkSync(path.join(activeLogDir, name));
+          fs.unlinkSync(path.join(logDir, name));
           removed++;
         } catch {}
       }
@@ -118,8 +107,7 @@ export function createDebugLogger({ baseDir, fallbackDir = '', enabled = false }
       const next = Boolean(flag);
       if (next && !isDebugEnabled) {
         isDebugEnabled = true;
-        resolveLogDir();
-        writeLine('INFO', 'debug', '调试日志已开启', meta || { logDir: activeLogDir });
+        isDebugEnabled = writeLine('INFO', 'debug', '调试日志已开启', meta || { logDir });
       } else if (!next && isDebugEnabled) {
         writeLine('INFO', 'debug', '调试日志已关闭');
         isDebugEnabled = false;
@@ -127,8 +115,7 @@ export function createDebugLogger({ baseDir, fallbackDir = '', enabled = false }
       return isDebugEnabled;
     },
     getLogDir() {
-      if (isDebugEnabled) resolveLogDir();
-      return activeLogDir;
+      return logDir;
     },
     ensureLogDir() {
       return resolveLogDir();
@@ -143,7 +130,7 @@ export function createDebugLogger({ baseDir, fallbackDir = '', enabled = false }
     getStatus() {
       return {
         enabled: isDebugEnabled,
-        logDir: activeLogDir,
+        logDir,
         logFile: getCurrentLogFile(),
         files: listLogs(),
       };

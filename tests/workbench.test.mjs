@@ -28,7 +28,8 @@ function repo(t) {
   const write = (file, data) => fs.writeFileSync(path.join(dir, file), data);
   write('base.md', 'base\n');
   git('add', '.');
-  git('commit', '-m', 'first');
+  // Keep Git %ar stable across sequential snapshot reads on slower machines.
+  git('commit', '--date=2020-01-01T12:00:00Z', '-m', 'first');
   return { dir, git, write };
 }
 

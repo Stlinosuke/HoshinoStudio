@@ -2,6 +2,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('hoshinoDesktop', {
   isElectron: true,
+  checkRuntime: () => ipcRenderer.invoke('runtime:check', false),
+  refreshRuntime: () => ipcRenderer.invoke('runtime:check', true),
+  openDataDirectory: () => ipcRenderer.invoke('shell:openDataDirectory'),
   pickWorkspace: () => ipcRenderer.invoke('workspace:pick'),
   pickImage: () => ipcRenderer.invoke('dialog:pickImage'),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),

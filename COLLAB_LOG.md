@@ -13,6 +13,24 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-28 | v2.1.0-alpha.2 | GPT（Codex）
+
+- 整理 main 历史，保留六个旧标签对应的文件快照，旧标签继续指向原提交。alpha.1 与 alpha.2 作为一个新里程碑提交。旧历史截至 045e38f，已在本地备份。旧版程序、验收记录及校验清单归档至 dist/archive/2.1.0-alpha.1/。
+- 延续本地 alpha.1 改动。取消单文件 Portable EXE，改用 7zip-bin 从 win-unpacked 封装 HoshinoStudio/ 单层 ZIP。npm run dist 生成 dist/release/2.1.0-alpha.2 下的 Setup、ZIP 与 SHA256SUMS.txt。原 alpha.1 文件保留。
+- npm run check、npm test（29/29）、npm run dist、npm run audit:package 均通过。核验 ASAR 1,015 项、磁盘 127 项、ZIP 128 项含根目录，核对两份发行文件哈希。
+- npm run verify:portable 在中文空格临时路径按 Windows Shell 默认打开方式连续启动三次。窗口可见 1390 / 543 / 520 ms，首次检测到客户区内容 2305 / 1511 / 1465 ms。均保持响应 5 秒并正常关闭。
+- 临时博客与隔离配置验证 ZIP → Setup → 卸载后新路径 ZIP 的状态继承，含三语、体检、壁纸、日志、WebP、Git、Astro。当前用户静默安装、快捷方式和卸载检查通过。安装包未签名，未上传。详见 dist/验收记录-2.1.0-alpha.2.md。
+
+### 2026-12-28 | v2.1.0-alpha.1 | GPT（Codex）
+
+- 同版本重打包修复 Windows 启动隐藏。主窗口直接显示，首帧与 1.8 秒计时器检查可见性，跳过已销毁和最小化的窗口。新增 scripts/verify-portable.ps1，关闭其他实例后使用默认配置与 Windows Shell 打开产物，不附加调试器。首次启动 9.307 秒可见，持续响应并正常退出。再次启动 8.283 秒可见，用户确认手动最小化，触发持续可见性断言。重打包后 26/26 测试和审计通过。
+- 基于 v2.0.4（045e38f）。按已审定方案完成 Windows x64 NSIS、Portable、解包试跑与自动包体审计。产品名 HoshinoStudio，appId 为 com.stlinosuke.hoshinostudio。
+- core/app-paths.mjs 统一管理配置、密钥、日志与壁纸。旧配置不迁移。core/runtime.mjs 在主进程提供系统 Node.js、npm、Git 探测和实际运行路径，设置页支持三语复检、安装引导和数据目录入口。
+- 基线 18/19，Git 同步与异步快照的相对时间跨秒。固定测试提交作者日期，保留完整字段比较。最终 npm run check、npm test（26/26）、dist:dir、dist 和包体审计通过。
+- 使用隔离 userData、临时 Git 仓库和 Astro 5.18.2 实测三态启动、环境复检、三语切换、密钥模板、日志、图库 WebP、304、Git、构建与预览。解包版和安装版通过模拟文件选择验证壁纸预处理，便携版读取相同壁纸。另验缺失工具引导。
+- NSIS 使用静默参数测试当前用户安装。路径含空格时 /D 的路径值需带双引号。复测中文空格目录、两处快捷方式及卸载，隔离配置、密钥模板和壁纸哈希未变。未操作真实博客或正式用户数据。
+- 本机首次解压 winCodeSign 时因 macOS 符号链接权限失败，仅提取 Windows 所需工具到构建缓存后通过。EXE 未签名，未上传发布。下轮 beta.1 可复用 checkRuntime / refreshRuntime 开发欢迎页。
+
 ### 2026-12-27 | v2.0.4（正式版）| Gemini（Antigravity）
 
 - 关联提交: 0dd1958（收口修复：折叠导航悬停发白、预览公式拖拽串位与晃动、加粗字重及首次暗潮卡顿）。正式版本标签 `v2.0.4`，已推送至 `origin`。

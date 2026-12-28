@@ -10,3 +10,5 @@ Thumbs.db
 .env.*
 !.env.example
 CHATLOG.md
+/hoshino-studio-config.json
+/custom-bg.webp
