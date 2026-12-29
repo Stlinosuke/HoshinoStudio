@@ -13,6 +13,17 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-29 | v2.1.0-beta.3 | Gemini（Antigravity）
+
+- 关联提交: `de4ecd4`（本地标签 `v2.1.0-beta.3`，前置 AI 超时修复独立提交 `f67cd37`）。已打本地标签，未推送。
+- 完成内容：
+  1. **受控依赖安装引擎**（`core/deps.mjs`、`core/logger.mjs`、`server/bridge.mjs`、`renderer/preferences.js`、`renderer/index.html`、`workbench.css`、`app.js`、`onboarding.js`）：按 `pnpm-lock.yaml > yarn.lock > package-lock.json` 自动识别包管理器；缺工具明确提示并支持改用 `npm` 或打开指引；官方源/`npmmirror` 仅通过单次参数与子进程 env 传入（不写 `.npmrc`），偏好 `installRegistry` 持久化；页内玻璃安装弹窗提供阶段进度、默认折叠脱敏 SSE 日志、Windows `taskkill /T /F` 进程树「停止」、关窗/切换/Git 操作确认保护及完成后自动复检与启动预览入口。
+  2. **规则化 Astro 预览诊断**（`core/deps.mjs`、`server/bridge.mjs`、`electron/main.mjs`、`renderer/app.js`）：实现 6 类规则（`MISSING_RUNTIME`、`NODE_VERSION_LOW`、`MISSING_DEPS`、`PORT_IN_USE`、`CONFIG_OR_CONTENT_ERROR`、`UNKNOWN_PREVIEW_ERROR`）与脱敏摘要；`POST /api/preview/start` 支持 `autoPort` 自动换空闲端口；`shell:showInFolder` 放宽至严格校验位于当前工作区根目录的 `astro.config.*` 与 `package.json`。
+  3. **预览区反向定位源码**（`renderer/preview.js`、`electron/main.mjs`、`renderer/preferences.js`、`renderer/app.js`、`studio.css`）：扩展源码区间与行号映射至 `h1–h6`、`p`、`li`、`blockquote`、`pre`、`table` 及独立媒体/公式（非交互模式零污染，`syncBlockIndices` 同步增量复用属性）；支持双击普通块跳转+`1.25s` 行背景高亮（受 `previewJump` 开关控制，双击公式 `stopPropagation` 优先打开 KaTeX 弹窗）、常驻原生右键菜单「定位到源码」（三语对齐）、纯预览自动切分栏及首次分栏一次性右下角气泡。
+  4. **抽屉标题卡片样式修复**（`renderer/index.html`、`workbench.css`、`studio.css`）：`#deploy-drawer` 拆为留白固定标题栏 + `.drawer-body` 独立滚动区，消除顶角裁切与 `.sync-only #refresh-git-btn` 绝对定位遮挡；窄窗文章列表抽屉补 `overflow: hidden`。
+- 验证结果：`npm run check`（22 个文件语法检查 + 4 项 `tests/i18n.test.mjs`）0 errors；`npm test` **45/45** 全部通过（含新增 `tests/deps.test.mjs` 5 项、`tests/preview.test.mjs` 扩展行号 1 项与 `tests/workbench.test.mjs` 偏好校验）；隔离临时博客 API 冒烟验证 `pnpm` 识别、`MISSING_DEPS`、`PORT_IN_USE`（4321）与 `autoPort`（4322）全部通过。
+- 交接建议：用户已验收通过并打上本地标签 `v2.1.0-beta.3`（未 push）。后续正式收口 `v2.1.0` 前按 `AGENTS.md` 执行 `npm run dist`、`npm run audit:package` 与 `verify-portable.ps1 -Covered -Runs 3`；轻量热修与体验优化（如 AI 流式输出、预览服务状态/停启按钮、编辑器→预览联动等）可留至下一维护版。
+
 ### 2026-12-29 | Unreleased · 草稿合并冲突与首屏修复整合 | Gemini × GPT
 
 - 关联提交: 105dedb（AGY 草稿冲突处理），5da13fa（Windows 首屏修复）。main 已整合双方改动，已删除本地 fix 分支和临时工作树，未推送。
