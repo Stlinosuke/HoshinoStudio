@@ -93,3 +93,27 @@ export function graphRail({ lane, edges }, width) {
     `<path data-track="${Math.max(a,b)}" d="M ${x(a)} 0 V 34 Q ${x(a)} 50 ${(x(a)+x(b))/2} 50 T ${x(b)} 66 V 100" stroke="${color(Math.max(a,b))}" vector-effect="non-scaling-stroke"/>`).join('')}</svg>
     <button type="button" class="git-node-dot" style="left:${x(lane)}px;color:${color(lane)}" aria-label="Commit"></button></div>`;
 }
+
+export function validBranch(name) {
+  return /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(name) && name !== 'HEAD' &&
+    !name.includes('..') && !name.endsWith('.') &&
+    name.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'));
+}
+
+export function suggestBranch(input, date = new Date()) {
+  const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('');
+  const raw = input.trim();
+  const prefix = raw.match(/^(draft|feat|fix)\//)?.[0] || '';
+  const rest = raw.slice(prefix.length);
+  const examples = {
+    '草稿': 'draft/' + day, '备份': 'backup/' + day, '備份': 'backup/' + day,
+    '新主题': 'feat/new-theme', '新主題': 'feat/new-theme', '修复': 'fix/' + day, '修復': 'fix/' + day,
+  };
+  if (Object.hasOwn(examples, rest)) {
+    const example = examples[rest];
+    return prefix ? prefix + example.split('/')[1] : example;
+  }
+  const cleaned = rest.normalize('NFKD').toLowerCase().split('/').map(part =>
+    part.replace(/[^a-z0-9_]+/g, '-').replace(/^-+|-+$/g, '')).filter(Boolean).join('/');
+  return prefix + (cleaned || (prefix ? day : 'draft/' + day));
+}

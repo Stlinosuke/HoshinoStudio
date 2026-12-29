@@ -305,22 +305,96 @@
 .mock-code b { color: var(--studio-accent); font-weight: 650; }
 .mock-h { margin: 0; font-size: 17px; font-weight: 740; letter-spacing: -0.02em; }
 .mock-p { margin: 0; font-size: 12.5px; color: var(--studio-muted); line-height: 1.55; }
-.mock-img-drag {
-  height: 84px; border-radius: 12px; padding: 10px 12px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--studio-accent) 26%, transparent), color-mix(in srgb, var(--studio-accent) 6%, var(--fl-inset)));
-  border: 1.5px dashed color-mix(in srgb, var(--studio-accent) 48%, var(--fl-divider));
-  display: flex; align-items: center; justify-content: space-between;
-  font-size: 12px; font-weight: 600; color: var(--studio-text);
+#source-sample { display: grid; gap: 6px; }
+#source-sample > div { padding: 4px 8px; border-radius: 6px; }
+.mock-pane { min-width: 0; }
+.appear-preview-copy small { font: 500 11px var(--font-ui); color: var(--studio-muted); padding: 3px 8px; border-radius: 99px; background: var(--fl-block); }
+.appearance-note {
+  position: absolute; bottom: 80px; z-index: 3; max-width: 80%; padding: 10px 16px;
+  border: 1px solid var(--fl-divider); background: var(--fl-card); color: var(--studio-text);
+  border-radius: 18px; font-size: 13px; box-shadow: var(--studio-float-shadow); pointer-events: none;
 }
-.drag-pill {
-  font-size: 10.5px; font-weight: 650; padding: 3px 8px; border-radius: 999px;
-  background: var(--fl-card); color: var(--studio-accent);
-}
-.mock-math {
-  padding: 8px 12px; border-radius: 10px; background: var(--fl-block);
-  border: 1px solid var(--fl-divider);
-  font-family: Georgia, serif; font-style: italic; font-size: 14px; text-align: center;
-}
+  .drag-stage {
+    position: relative;
+    height: 158px;
+    margin-top: 2px;
+  }
+  .drag-block {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-radius: 12px;
+  }
+  .drag-img-card {
+    height: 98px;
+    top: 0;
+    overflow: hidden;
+    border: 1.5px solid var(--fl-divider);
+    background: var(--fl-block);
+    z-index: 2;
+  }
+  .drag-img-card img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .lake-caption {
+    position: absolute;
+    left: 10px;
+    bottom: 8px;
+    background: rgba(15, 23, 42, 0.62);
+    backdrop-filter: blur(8px);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .drag-pill {
+    position: absolute;
+    right: 10px;
+    top: 8px;
+    background: var(--fl-card);
+    color: var(--studio-accent);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  }
+  .drag-formula-card {
+    height: 46px;
+    top: 108px;
+    background: var(--fl-block);
+    border: 1px solid var(--fl-divider);
+    display: grid;
+    place-items: center;
+    font-family: Georgia, serif;
+    font-style: italic;
+    font-size: 15px;
+    color: var(--studio-text);
+    z-index: 1;
+  }
+
+  .drag-stage { isolation:isolate; }
+  .drag-block, #source-image, #source-formula { transition:none; }
+  .drag-img-card { transform-origin:72% 42%; }
+  .ghost-cursor, .press-wave {
+    position:absolute; left:72%; top:41px; z-index:6; pointer-events:none; opacity:0;
+  }
+  .ghost-cursor { width:26px;height:26px;margin:-3px 0 0 -5px;transform-origin:5px 3px;filter:drop-shadow(0 2px 3px #10182750); }
+  .press-wave { width:32px;height:32px;margin:-16px; border:2px solid white;
+    box-shadow:0 0 0 2px var(--studio-accent); border-radius:50%; }
+  .insert-line { position:absolute;height:3px;left:4px;right:4px;background:var(--studio-accent);
+    border-radius:4px;opacity:0;box-shadow:0 0 9px var(--studio-accent-soft); }
+  .insert-line::before {content:''; position:absolute;left:-2px;top:-2px;width:7px;height:7px;
+    background:var(--studio-accent);border-radius:50%}
+  #source-image,#source-formula {position:relative;overflow-wrap:anywhere; }
+  #source-image {z-index:1}
+  #source-image::before,#source-formula::before {content:'';position:absolute;left:0;top:3px;bottom:3px;
+    width:3px;border-radius:3px;background:var(--studio-accent);opacity:var(--pulse,0)}
+
 .k-pills-row {
   display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;
 }

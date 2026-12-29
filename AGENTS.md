@@ -14,7 +14,7 @@
 
 ### 里程碑与历史查询
 
-- 当前维护基线为 `v2.1.0-beta.1`。用 `git log main --first-parent --oneline` 查看精简后的里程碑。后续同一版本的实现、验证与版本说明尽量在推送前整理成一条提交。
+- 当前维护基线为 `v2.1.0-beta.2`。用 `git log main --first-parent --oneline` 查看精简后的里程碑。后续同一版本的实现、验证与版本说明尽量在推送前整理成一条提交。
 - 2026-12-28 整理了截至 `v2.0.4` 的历史。既有标签仍指向原提交，旧提交号可从标签历史查询。核对历史版本时比较 Git 树或文件内容，不能只比较提交号。
 - 旧克隆同步前先保存本地改动，检查分支分叉，避免将旧历史重新合入 main。此次整理的授权仅限本轮，后续改写已发布历史需另行确认。
 
@@ -96,7 +96,7 @@ HoshinoStudio/
 - `window:setListWidth` 仅接受主帧提交的 200–420 整数，宽度由桌面配置跨启动保存。窄窗沿用抽屉。
 - 文章打开、定位与选择应用由主进程检查当前工作区文章目录、真实路径和文件类型。另允许打开已登记的工作区目录、管理器密钥目录及对应配置文件、调试日志目录（`debug/logs`）。
 
-- 主进程的 `workspace:pick` 只返回选择的路径。渲染端先检查未保存内容，再通过 `POST /api/workspace` 或 `POST /api/workspaces/activate` 激活工作区。窗口关闭时主进程拦截 `close` 并通过 `window:request-close` 通知渲染端弹出应用内玻璃确认框，用户确认后经 `window:confirm-close` 关闭窗口。
+- 主进程的 `workspace:pick` 只返回选择的路径。渲染端在选择完成后、实际激活前检查所有未保存内容，再通过 `POST /api/workspace` 或 `POST /api/workspaces/activate` 激活工作区。窗口关闭时主进程拦截 `close` 并通过 `window:request-close` 通知渲染端弹出应用内玻璃确认框，用户确认后经 `window:confirm-close` 关闭窗口。
 - 写作台的保存按钮和 Ctrl+S 共用 `saveCurrent`。未切换草稿状态时使用 `keep`。写入完成后，只有编辑版本与提交请求时一致才能清除未保存标记。
 - `/api/git/status` 的 `available` 区分仓库不可用和无改动。`ahead` 只在可以读取上游跟踪分支时显示。部署结果需要平台提供，不能从提交或推送推断。
 
@@ -132,3 +132,11 @@ HoshinoStudio/
 - `electron/main.mjs` 通过主帧 IPC 持久化 `onboardingCompleted`、`coachmarksCompleted`。目录体检仅接收原生选择器结果、直接候选或已登记路径。只对选择器根目录探测一层，进入前复核。沿用文章目录兼容判断，支持常见 Astro 配置扩展名。Astro 依赖状态只检查本地 CLI 文件，不能代替真实预览验证。
 - `renderer/index.html` 声明 Shadow DOM，`renderer/onboarding.css` 隔离演示样式，`renderer/onboarding.js` 管理七页演示、启动台、气泡和安装指引。使用 `renderer/i18n.js` 的 `intro.*` 三语词条。窗口事件在启动时绑定，CodeMirror、发布模块和文章数据由 `renderer/app.js` 的 `enterWorkbench` 延迟初始化。重看时保留原工作台，跳过即返回。
 - `tests/onboarding.test.mjs` 覆盖迁移、失效记录、目录状态与依赖文件。实机回归使用隔离数据与临时博客，覆盖空博客、非 Git 仓库、失效工作区及三语。安装引导只提供复制和跳转，禁止将目录检查变成隐式执行用户项目命令。
+
+## 8. 跨文章编辑、图片命名与引导演示
+
+- `renderer/drafts.js` 管理当前工作区内非活动文章的会话暂存，活动文章以编辑器为准。暂存包括保存请求、原始表单、选区与滚动位置，不写入浏览器存储。切文章先确认目标可读，再交换编辑状态。删除或修改文章元数据时不得绕过待保存检查。
+- `renderer/app.js` 的 `canLeave` 负责关闭窗口、切换工作区、提交、构建及可能改写工作树的 Git 操作。批量保存串行执行，失败项保留，新增改动或失败时停止后续操作。提交前如选中文件变化则要求复核。`core/posts.mjs` 读取时返回原文摘要，写入时核验编辑器的 expectedVersion，避免直接覆盖外部改动。
+- `renderer/publishing.js` 提供分支格式和建议名。创建仍由 Git 执行并校验。工作区标记由 `workspaceStatus` 统一计算，路径失效优先于激活状态。
+- 写作台粘贴、拖入与文件选择使用当前文章名。图库上传不带文章上下文，`core/images.mjs` 在按文章编号但缺少文章时使用日期与六位随机码。重复引用已有图片不重命名。
+- 第 2 页使用 `renderer/assets/onboarding-lake.webp` 和 `onboarding.js` 的单一动画时钟，指针、图片、公式和源码同步，不提供手动控件。性能模式、减少动态效果、离开当前页或窗口不可见时停止动画。仓库外单文件沙盘使用内嵌资源，保存仅对本次页面会话有效。

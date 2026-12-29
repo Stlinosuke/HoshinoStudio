@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import matter from 'gray-matter';
@@ -94,15 +95,21 @@ export function createPost(workspaceDir, { title, author, description = '', sect
   return getPostByFilename(workspaceDir, filename);
 }
 
+function sourceVersion(source) {
+  return createHash('sha256').update(source).digest('hex');
+}
+
 export function getPostByFilename(workspaceDir, filename) {
   const { postsDir } = getWorkspacePaths(workspaceDir);
   const safeName = path.basename(filename);
   const filePath = path.join(postsDir, safeName);
   if (!fs.existsSync(filePath)) return null;
-  const parsed = matter(fs.readFileSync(filePath, 'utf8'));
+  const source = fs.readFileSync(filePath, 'utf8');
+  const parsed = matter(source);
   const data = parsed.data || {};
   return {
     filename: safeName,
+    sourceVersion: sourceVersion(source),
     filePath,
     frontmatter: {
       title: String(data.title || ''),
@@ -126,7 +133,7 @@ export function getPostByFilename(workspaceDir, filename) {
   };
 }
 
-export function savePostByFilename(workspaceDir, filename, { frontmatter, content, mode = 'keep', touchUpdated = false }) {
+export function savePostByFilename(workspaceDir, filename, { frontmatter, content, mode = 'keep', touchUpdated = false, expectedVersion }) {
   const { postsDir } = getWorkspacePaths(workspaceDir);
   const safeName = path.basename(filename);
   const filePath = path.join(postsDir, safeName);
@@ -134,7 +141,11 @@ export function savePostByFilename(workspaceDir, filename, { frontmatter, conten
 
   const nowStr = formatLocalDateTime();
   // 保留博客自定义字段，编辑器管理的可选字段允许被清空。
-  const custom = { ...matter(fs.readFileSync(filePath, 'utf8')).data };
+  const source = fs.readFileSync(filePath, 'utf8');
+  if (expectedVersion !== undefined && expectedVersion !== sourceVersion(source)) {
+    throw new Error('POST_CHANGED');
+  }
+  const custom = { ...matter(source).data };
   for (const field of ['updatedDate', 'topic', 'cover', 'banner', 'sticky', 'math']) delete custom[field];
   const nextData = {
     ...custom,

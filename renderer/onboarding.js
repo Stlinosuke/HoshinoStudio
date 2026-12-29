@@ -1,3 +1,97 @@
+// Use one clock for the pointer, drop target, preview and Markdown rows.
+function initReorderDemo(host) {
+  const root = host.shadowRoot;
+  const dragStage = root.querySelector('.drag-stage');
+  const codeBox = root.getElementById('source-sample');
+  const codeImg = root.getElementById('source-image');
+  const codeMath = root.getElementById('source-formula');
+  const imageCard = dragStage.querySelector('.drag-img-card');
+  const equation = dragStage.querySelector('.drag-formula-card');
+  const pointer = dragStage.querySelector('.ghost-cursor');
+  const wave = dragStage.querySelector('.press-wave');
+  const line = dragStage.querySelector('.insert-line');
+  const page = dragStage.closest('.deck-slide');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let swapped = false, elapsed = 0, frame = 0, last = 0;
+  const duration=2600, cycle=4200;
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  function ease(x){ x=clamp(x); return x*x*(3-2*x); }
+
+  function paint(ms) {
+    const rowHeight = codeImg.offsetHeight;
+    const formulaHeight = codeMath.offsetHeight;
+    const p=(start,end)=>ease((ms-start)/(end-start));
+    const sign=swapped?-1:1;
+    const start=swapped?56:0;
+    const approach=p(80,690), grab=p(670,850)-p(1650,1860);
+    const lift=p(800,1040)-p(1620,1930);
+    const travel=p(950,1690), yieldSpace=p(1130,1740);
+    const arc=Math.sin(Math.PI*travel), release=p(1920,2490);
+    const settle=Math.sin(Math.PI*p(1890,2150));
+    const y=start+sign*56*travel-5*lift+1.6*settle;
+    const x=-8*arc+2*lift;
+    const zoom=1+.028*lift-.012*grab-.004*settle;
+    imageCard.style.transform='translate3d('+x+'px,'+y+'px,0) rotate('+sign*(1.9*arc-.75*lift)+'deg) scale('+zoom+')';
+    imageCard.style.boxShadow='0 '+(14*lift)+'px '+(26*lift)+'px rgba(10,25,55,'+(.24*lift)+')';
+    imageCard.style.borderColor=lift>.1?'var(--studio-accent)':'';
+    equation.style.transform='translateY('+(-108*(swapped?1-yieldSpace:yieldSpace))+'px) scale('+(1-.045*Math.sin(Math.PI*yieldSpace))+')';
+    line.style.top=(swapped?0:153)+'px';
+    line.style.opacity=p(920,1210)-p(1600,1740);
+    pointer.style.opacity=p(50,330)-p(2150,2530);
+    const px=x+62*(1-approach)+34*release;
+    const py=y+sign*(34*(1-approach)+15*release)-Math.sin(Math.PI*approach)*14;
+    pointer.style.transform='translate('+px+'px,'+py+'px) scale('+(1-.16*grab)+')';
+    const ring=p(665,1120);
+    wave.style.opacity=Math.sin(Math.PI*ring);
+    wave.style.transform='translate('+x+'px,'+y+'px) scale('+(.2+ring)+')';
+
+    // Keep the source readable while the lines cross. Commit DOM order only at rest.
+    const move=p(1280,1900), focus=p(730,1040)-p(1990,2440);
+    const gap = 6;
+    const offset=sign*(formulaHeight+gap)*move;
+    const cross=Math.sin(Math.PI*move);
+    codeImg.style.transform='translate('+8*cross+'px,'+offset+'px)';
+    codeMath.style.transform='translateY('+(-sign*(rowHeight+gap)*move)+'px)';
+    codeMath.style.opacity=1-.85*cross;
+    for(const el of [codeImg,codeMath]){
+      const v=el===codeImg?focus:(p(1080,1350)-p(1820,2260))*.68;
+      el.style.setProperty('--pulse',v);
+      el.style.backgroundColor = 'color-mix(in srgb, var(--studio-accent) ' + (16*v) + '%, transparent)';
+    }
+  }
+  function finish(){
+    swapped=!swapped;
+    codeBox.append(...(swapped?[codeMath,codeImg]:[codeImg,codeMath]));
+    paint(0);
+  }
+  function tick(now) {
+    if (last) elapsed += now - last;
+    last = now;
+    if (elapsed >= duration) {
+      finish();
+      elapsed = duration - cycle;
+    } else if (elapsed >= 0) paint(elapsed);
+    frame = requestAnimationFrame(tick);
+  }
+
+  function schedule() {
+    cancelAnimationFrame(frame);
+    last = elapsed = 0;
+    paint(0);
+    if (page.classList.contains('is-active') && !root.querySelector('.stage-wrap').hidden &&
+        !document.hidden && !reduced.matches && !host.classList.contains('performance')) {
+      frame = requestAnimationFrame(tick);
+    }
+  }
+  const observer = new MutationObserver(schedule);
+  observer.observe(page, { attributeFilter: ['class'] });
+  observer.observe(host, { attributeFilter: ['class'] });
+  observer.observe(root.querySelector('.stage-wrap'), { attributeFilter: ['hidden'] });
+  document.addEventListener('visibilitychange', schedule);
+  reduced.addEventListener('change', schedule);
+  schedule();
+}
+
 const SLIDE_GLOW = [
   ["50%", "22%"], ["22%", "20%"], ["78%", "24%"], ["48%", "18%"], ["68%", "30%"], ["28%", "28%"], ["50%", "26%"]
 ];
@@ -46,6 +140,7 @@ export function createOnboarding({ startup, api, enter, appearance, view, canLea
     const target = Math.max(1, Math.min(7, n));
     if (target > 6 && state.dirState !== "ok") return;
     state.slide = target;
+    $('.appearance-note').hidden = true;
     if (target === 7) {
       renderEnv();
       run(() => check(false));
@@ -436,6 +531,17 @@ export function createOnboarding({ startup, api, enter, appearance, view, canLea
   on('#coach-next', () => step((coach + 1) % 4));
   on('#coach-skip', () => step(0));
 
+  initReorderDemo(host);
+  let noteTimer;
+  for (const button of $$('.appear-preview-actions button')) {
+    button.onclick = () => {
+      const note = $('.appearance-note');
+      note.hidden = false;
+      note.textContent = t('s5.hint');
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(() => note.hidden = true, 2400);
+    };
+  }
   modal();
   translate();
   host.style.visibility = '';

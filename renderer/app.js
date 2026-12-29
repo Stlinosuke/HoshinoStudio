@@ -1,5 +1,6 @@
 import { createOnboarding } from './onboarding.js';
-import { parseMessage, summarizeDiff, graphRows, graphRail } from './publishing.js';
+import { Drafts, workspaceStatus } from './drafts.js';
+import { validBranch, suggestBranch, parseMessage, summarizeDiff, graphRows, graphRail } from './publishing.js';
 import { preferences } from './preferences.js';
 import { createPreview, mathOptions, moveSource } from './preview.js';
 
@@ -221,6 +222,45 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     }
   }
 
+  function askBranch(initial = '') {
+    const dialog = $('branch-dialog');
+    const input = $('branch-input');
+    if (dialog.open) return Promise.resolve(null);
+    dialog.returnValue = '';
+    input.value = initial;
+    function update() {
+      const name = input.value;
+      const valid = validBranch(name);
+      const suggestion = name && !valid ? suggestBranch(name) : '';
+      $('branch-ok').disabled = !valid;
+      $('branch-hint').textContent = t(!name ? 'branch.prompt' : valid ? 'branch.valid' : 'branch.suggest');
+      $('branch-hint').classList.toggle('is-valid', valid);
+      $('branch-suggestion').hidden = !suggestion;
+      $('branch-suggestion').textContent = suggestion;
+      $('branch-track').textContent = suggestion || name || suggestBranch('draft/');
+    }
+    function fill(value) {
+      input.value = value;
+      update();
+      input.focus();
+      input.setSelectionRange(value.length, value.length);
+    }
+    input.oninput = update;
+    for (const btn of dialog.querySelectorAll('[data-prefix]')) {
+      btn.onclick = () => fill(btn.dataset.prefix + input.value.replace(/^[^/]+\//, ''));
+    }
+    for (const btn of dialog.querySelectorAll('[data-example]')) {
+      btn.onclick = () => fill(suggestBranch(btn.dataset.example));
+    }
+    $('branch-suggestion').onclick = () => fill($('branch-suggestion').textContent);
+    update();
+    dialog.showModal();
+    input.select();
+    return new Promise(resolve => {
+      dialog.onclose = () => resolve(dialog.returnValue === 'ok' && validBranch(input.value) ? input.value : null);
+    });
+  }
+
   function askText(label, initial = '') {
     const dialog = $('text-dialog');
     const input = $('dialog-value');
@@ -339,12 +379,95 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
   }
 
+  const edits = new Drafts();
+  const pendingFiles = () => edits.files(state.dirty && state.current?.filename);
+  let batchSaving = false;
+  function syncDraftList() {
+    const files = new Set(pendingFiles());
+    const all = $('save-all');
+    all.hidden = !files.size;
+    all.disabled = batchSaving || state.saving;
+    all.textContent = t('draft.saveAll', { n: files.size });
+    for (const row of $('post-list').children) {
+      row.classList.toggle('has-edit', files.has(row.dataset.filename));
+    }
+  }
+
+  function snapshotEditor() {
+    const fields = {};
+    for (const id of ['title-input','meta-category','meta-tags','meta-description']) fields[id] = $(id).value;
+    return {
+      post: state.current, payload: editorPayload(), fields,
+      selections: cmEditor?.listSelections(), scroll: cmEditor?.getScrollInfo(),
+      preview: $('preview-pane').scrollTop,
+    };
+  }
+
+  async function saveAll() {
+    if (batchSaving || state.saving || state.switching || publishing) return false;
+    batchSaving = true;
+    syncDraftList();
+    try {
+      const failures = await edits.flush(async (file, payload) => {
+        await api('/api/posts/' + encodeURIComponent(file), { method:'PUT', body:JSON.stringify(payload) });
+      });
+      if (state.dirty && state.current) {
+        const file = state.current.filename;
+        const error = await saveCurrent(true);
+        if (error) failures.push({ file, error });
+      } else {
+        await loadPosts().catch(reportFailure);
+        await refreshGitBadge();
+      }
+      if (failures.length) {
+        pushNotification({ type:'error', title:t('draft.failed'),
+          body: failures.map(item => item.file).join(', '),
+          detail: failures.map(item => item.file + ' · ' + item.error.message).join('\n') });
+      }
+      return !pendingFiles().length;
+    } finally {
+      batchSaving = false;
+      syncDraftList();
+    }
+  }
+
   async function canLeave() {
-    return !state.saving && (!state.dirty || await askConfirm(t('dialog.unsavedLeave'), {
-      title: t('confirm.unsaved'), okText: t('dialog.discardChanges'),
-      cancelText: t('dialog.keepEditing'),
-      danger: true,
+    if (inFlightSave) await inFlightSave;
+    if (state.saving || batchSaving || state.switching || $('pending-dialog').open) return false;
+    const files = pendingFiles();
+    if (!files.length) return true;
+    const dialog = $('pending-dialog');
+    $('pending-list').replaceChildren(...files.map(file => {
+      const row = document.createElement('li');
+      row.textContent = file;
+      return row;
     }));
+    dialog.returnValue = '';
+    const choice = await new Promise(resolve => {
+      dialog.onclose = () => resolve(dialog.returnValue);
+      dialog.showModal();
+      $('pending-cancel').focus();
+    });
+    if (choice === 'save') return saveAll();
+    if (choice !== 'discard') return false;
+    if (state.dirty && state.current) {
+      try {
+        if (!await openPost(state.current.filename, true)) return false;
+      } catch (err) {
+        // A removed file or disconnected workspace cannot be reloaded after discard.
+        if (![400, 404].includes(err.status)) {
+          reportFailure(err);
+          return false;
+        }
+        state.posts = state.posts.filter(p => p.filename !== state.current.filename);
+        clearArticle();
+        renderStartPage();
+      }
+    }
+    edits.clear();
+    renderEditorPostList();
+    syncDraftList();
+    return true;
   }
   function escapeHtml(str) {
     return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -362,14 +485,16 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     autoTimer = setTimeout(() => {
       autoTimer = null;
       if (!state.dirty || !state.current) return;
-      if (state.saving || state.switching || publishing || document.querySelector('dialog[open]')) return scheduleSave();
+      if (batchSaving || state.saving || state.switching || publishing || document.querySelector('dialog[open]')) return scheduleSave();
       saveCurrent();
     }, prefs.autosave * 1000);
   }
 
   function markDirty(flag = true) {
     state.revision++;
+    const changed = state.dirty !== flag;
     state.dirty = flag;
+    if (changed) syncDraftList();
     scheduleSave();
     $('save-status').textContent = t(flag ? 'ui.unsaved' : 'ui.saved');
     $('dirty-dot').classList.toggle('hidden', !flag);
@@ -380,11 +505,16 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       ...opts,
     });
     const data = await resp.json();
+    if (data.error === 'POST_CHANGED') throw new Error(t('draft.conflict'));
     if (data.error === 'LOG_UNWRITABLE') throw new Error(t('runtime.logs'));
     if (data.error === 'NODE_MISSING') throw new Error(t('runtime.node'));
     if (data.error === 'GIT_MISSING') throw new Error(t('runtime.git'));
     if (data.summary === 'NODE_MISSING') data.summary = data.output = t('runtime.node');
-    if (!resp.ok) throw new Error(data.error || t('ui.reqFailed', { status: resp.status }));
+    if (!resp.ok) {
+      const error = new Error(data.error || t('ui.reqFailed', { status: resp.status }));
+      error.status = resp.status;
+      throw error;
+    }
     return data;
   }
 
@@ -498,12 +628,22 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (!cmEditor.getSelection()) hideSelectionBubble();
     });
 
+    cmEditor.getWrapperElement().addEventListener('drop', e => {
+      const files = [...(e.dataTransfer?.files || [])];
+      if (!files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const file = files.find(item => item.type.startsWith('image/'));
+      if (!file || !state.current) return;
+      cmEditor.setCursor(cmEditor.coordsChar({ left:e.clientX, top:e.clientY }, 'window'));
+      uploadImageFile(file, true).catch(reportFailure);
+    }, true);
     cmEditor.getWrapperElement().addEventListener('paste', async (e) => {
       for (const item of e.clipboardData?.items || []) {
         if (item.type.startsWith('image/')) {
           e.preventDefault();
           const f = item.getAsFile();
-          if (f) await uploadImageFile(f, true);
+          if (f) await uploadImageFile(f, true).catch(reportFailure);
           return;
         }
       }
@@ -1336,12 +1476,21 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const q = $('search-posts').value.trim().toLowerCase();
     const host = $('post-list');
     const scroll = host.scrollTop;
-    host.innerHTML = sortPostList(state.posts.filter((p) => matchesPost(p, q))).map((post) => `
+    const listed = [...state.posts];
+    // Keep a deleted file reachable until the user has recovered or discarded the text.
+    for (const filename of pendingFiles()) {
+      if (listed.some(post => post.filename === filename)) continue;
+      const post = edits.get(filename)?.post || state.current;
+      if (post) listed.push({ ...post.frontmatter, filename });
+    }
+    host.innerHTML = sortPostList(listed.filter((p) => matchesPost(p, q))).map((post) => `
       <button class="post-item ${state.current?.filename === post.filename ? 'is-active' : ''}" data-filename="${escapeHtml(post.filename)}" data-tip="${escapeHtml(post.title)}">
         <span class="post-item-title">${postTitleHtml(post)}</span>
+        <span class="draft-caption">${escapeHtml(t('ui.unsaved'))}</span>
         <span class="post-item-meta">${post.draft ? `<span class="post-state draft">${t('posts.draft')}</span>` : escapeHtml(sectionName(post.section))} · ${postDate(post)}</span>
       </button>`).join('') || `<p class="muted empty-message">${t('ui.none')}</p>`;
     host.scrollTop = scroll;
+    syncDraftList();
   }
 
   let activeFloatingMenu = null;
@@ -1555,7 +1704,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (!await open[action]?.(post.filePath)) await showNotice(t('fmt.failed'));
       return;
     }
-    if (current && (state.dirty || state.saving)) {
+    if (edits.has(file) || batchSaving || (current && (state.dirty || state.saving))) {
       await showNotice(t('dialog.saveBeforeAction'));
       return;
     }
@@ -1623,16 +1772,23 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   async function openPost(filename, refresh = false) {
-    if (state.saving || (!refresh && !(await canLeave()))) return false;
+    if (inFlightSave) await inFlightSave;
+    if (state.saving || batchSaving) return false;
+    if (state.current?.filename === filename && !refresh) { closeDrawer(); return true; }
     const revision = state.revision;
     const id = ++state.openId;
-    const { post } = await api(`/api/posts/${encodeURIComponent(filename)}`);
-    if (id !== state.openId || state.revision !== revision) return false;
+    const edit = edits.get(filename);
+    const post = edit?.post || (await api('/api/posts/' + encodeURIComponent(filename))).post;
+    if (!post || id !== state.openId || state.revision !== revision || batchSaving || state.saving) return false;
+    if (state.dirty && state.current && state.current.filename !== filename) edits.hold(snapshotEditor());
+    edits.take(filename);
+    clearTimeout(autoTimer);
+    autoTimer = null;
     closeDrawer();
     closePanels();
     setAiQuote(null);
     state.current = post;
-    const fm = post.frontmatter;
+    const fm = edit?.payload.frontmatter || post.frontmatter;
     $('title-input').value = fm.title || '';
     setSelectValue('meta-section', fm.section || 'blog');
     $('meta-category').value = fm.category || '';
@@ -1643,9 +1799,21 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('meta-touch-updated').checked = prefs.updated;
     $('meta-sticky').checked = Number(fm.sticky) > 0;
     $('meta-file-info').textContent = post.filename + (fm.abbrlink ? ` · /posts/${fm.abbrlink}/` : '');
-    setEditorValue(post.content || '');
-    setSelectValue('article-state', fm.draft ? 'draft' : 'ready');
-    markDirty(false);
+    setEditorValue(edit?.payload.content ?? post.content ?? '');
+    const draft = edit && edit.payload.mode !== 'keep' ? edit.payload.mode === 'draft' : fm.draft;
+    setSelectValue('article-state', draft ? 'draft' : 'ready');
+    if (edit) {
+      for (const [key, value] of Object.entries(edit.fields)) $(key).value = value;
+      $('meta-touch-updated').checked = edit.payload.touchUpdated;
+      if (edit.selections) cmEditor.setSelections(edit.selections);
+      requestAnimationFrame(() => {
+        if (state.openId !== id) return;
+        if (edit.scroll) cmEditor.scrollTo(edit.scroll.left, edit.scroll.top);
+        $('preview-pane').scrollTop = edit.preview;
+      });
+    }
+    markDirty(!!edit);
+    syncDraftList();
     // 仅切换高亮状态，不重建 DOM，彻底避免切换文章时列表跳动
     const existingItems = $('post-list').querySelectorAll('.post-item');
     if (existingItems.length) {
@@ -1659,15 +1827,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     return true;
   }
 
-  async function saveCurrent() {
-    if (!state.current || state.saving || state.switching || $('text-dialog').open || $('confirm-dialog').open) return;
+  function editorPayload() {
     const draft = $('article-state').value === 'draft';
     const mode = draft === state.current.frontmatter.draft ? 'keep' : draft ? 'draft' : 'publish';
-    const revision = state.revision;
-    const current = state.current;
     const fm = state.current.frontmatter || {};
     const tags = $('meta-tags').value.split(/[,，]+/).map((t) => t.trim()).filter(Boolean);
-    const payload = {
+    return {
+      expectedVersion: state.current.sourceVersion,
       frontmatter: {
         ...fm,
         title: $('title-input').value.trim(),
@@ -1685,7 +1851,19 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       mode,
       touchUpdated: $('meta-touch-updated').checked,
     };
+  }
+
+  let inFlightSave = null;
+  async function saveCurrent(fromBatch = false) {
+    if (!state.current || state.saving || state.switching || (batchSaving && fromBatch !== true) ||
+        document.querySelector('dialog[open]')) return;
+    const current = state.current;
+    const revision = state.revision;
+    const payload = editorPayload();
     state.saving = true;
+    let unlock;
+    inFlightSave = new Promise(resolve => { unlock = resolve; });
+    syncDraftList();
     $('save-post').disabled = true;
     $('save-status').textContent = t('ui.saving');
     try {
@@ -1701,9 +1879,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       autoTimer = null;
       $('save-status').textContent = t('ui.retry');
       setStatus(err.message);
-      return;
+      return err;
     } finally {
       state.saving = false;
+      inFlightSave = null;
+      unlock();
+      syncDraftList();
       $('save-post').disabled = false;
     }
     await loadPosts().catch(err => setStatus(err.message));
@@ -1711,7 +1892,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   async function createNewPost() {
-    if (!(await canLeave())) return;
+    if (batchSaving || state.saving || state.switching) return;
     const title = await askText(t('ui.postTitle'));
     if (!title || !title.trim()) return;
     const workspace = state.workspaceDir;
@@ -1723,7 +1904,6 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (workspace !== state.workspaceDir) return;
     await loadPosts(false);
     if (workspace !== state.workspaceDir || revision !== state.revision) return;
-    markDirty(false);
     if (await openPost(post.filename)) switchView('editor');
     await refreshGitBadge();
   }
@@ -1785,6 +1965,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
   async function uploadImageFile(file, insertIntoEditor = true) {
     const workspace = state.workspaceDir;
+    const article = insertIntoEditor ? state.current?.filename : undefined;
+    if (insertIntoEditor && !article) return;
     setStatus(file.name + ' …');
     const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -1795,10 +1977,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (workspace !== state.workspaceDir || state.switching) return;
     const res = await api('/api/images/upload', {
       method: 'POST',
-      body: JSON.stringify({ dataUrl, filename: file.name || 'paste.png', preset: 'cover', webp: prefs.webp, quality: prefs.quality, naming: prefs.naming, article: state.current?.filename }),
+      body: JSON.stringify({ dataUrl, filename: file.name || 'paste.png', preset: 'cover', webp: prefs.webp, quality: prefs.quality, naming: prefs.naming, article }),
     });
     if (workspace !== state.workspaceDir) return;
-    if (insertIntoEditor) insertAtCursor(`\n${res.markdown}\n`);
+    if (insertIntoEditor && article === state.current?.filename) insertAtCursor(`\n${res.markdown}\n`);
     await loadImages();
     await refreshGitBadge();
     setStatus(t('media.compressed', { before: res.beforeKB, after: res.afterKB }));
@@ -2094,9 +2276,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
             setStatus(t('notify.copied'));
             return;
           }
+          if (['revert','reset'].includes(action) && !await canLeave()) return;
           if (action === 'branch') {
-            const name = await askText(`${t('publish.branchFromCommit')} (${hash.slice(0, 7)})`, `feat/${hash.slice(0, 7)}`);
-            if (!name || !name.trim()) return;
+            const name = await askBranch(`feat/${hash.slice(0, 7)}`);
+            if (!name || !await canLeave()) return;
             await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim(), startPoint: hash }) });
             await reloadAfterGitChange();
             state.historyScope = 'local';
@@ -2214,8 +2397,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const all = $('git-files-list').querySelectorAll('input:not(:disabled)').length;
     $('stage-all-btn').textContent = t(count && count === all ? 'wb.selectNone' : 'wb.select');
     $('stage-all-btn').disabled = !all;
-    $('do-commit-btn').disabled = !count;
-    $('save-publish').disabled = !count || !state.deployConfig?.remotes?.length;
+    $('do-commit-btn').disabled = !count && !pendingFiles().length;
+    $('save-publish').disabled = (!count && !pendingFiles().length) || !state.deployConfig?.remotes?.length;
   }
   function fullscreen(on) {
     $('history-card').classList.toggle('expanded-view', on);
@@ -2231,7 +2414,16 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (publishing || state.switching) return;
     const branch = state.currentBranch;
     const remote = $('git-remote-select').value;
-    if (state.dirty || state.saving) return setStatus(t('wb.saveFirst'));
+    const pending = pendingFiles().length;
+    const before = checkedPaths();
+    if (!await canLeave()) return;
+    if (pending) {
+      await loadPublishCenter();
+      if (!before.length || JSON.stringify(before) !== JSON.stringify(checkedPaths())) {
+        setStatus(t('draft.review'));
+        return;
+      }
+    }
     const paths = checkedPaths();
     const { type, summary } = parseMessage($('commit-msg-input').value, $('commit-type').value);
     const tag = $('commit-tag-input').value.trim();
@@ -2272,7 +2464,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
   async function mergeBranch(source, target) {
     if (publishing || state.switching) return;
-    if (state.dirty || state.saving) return setStatus(t('wb.cleanMerge'));
+    if (!await canLeave()) return;
     const run = async () => {
       publishing = true;
       $('view-publish').inert = true;
@@ -2495,6 +2687,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       updateSelection();
       $('git-files-list').querySelectorAll('[data-discard]').forEach((btn) => {
         btn.addEventListener('click', async () => {
+          if (!await canLeave()) return;
           if (!await confirmTask(t('dialog.confirmDiscardBtn'), t('dialog.confirmDiscardFile', { path: btn.dataset.discard }), t('dialog.confirmDiscardBtn'),
               () => api('/api/git/discard', { method: 'POST', body: JSON.stringify({ path: btn.dataset.discard }) }))) return;
           await loadPublishCenter();
@@ -3777,6 +3970,15 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     } catch (err) { reportFailure(err); }
   }
 
+  function syncWorkspaceDot() {
+    const current = state.workspaces.find(w => w.id === state.activeWorkspaceId);
+    const dot = $('workspace-dot');
+    dot.hidden = !current;
+    const status = workspaceStatus(current, state.activeWorkspaceId);
+    dot.className = 'ws-status-dot ' + status;
+    dot.title = t('ws.' + status);
+  }
+
   async function openWorkspaceDropdown(anchorEl) {
     const alreadyOpen = activeFloatingMenu?.classList.contains('ws-dropdown-menu');
     closeFloatingMenu();
@@ -3787,6 +3989,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (request !== workspaceMenuRequest) return;
       state.workspaces = data.workspaces || [];
       state.activeWorkspaceId = data.activeWorkspaceId || '';
+      syncWorkspaceDot();
     } catch (err) { return reportFailure(err); }
 
     const menu = document.createElement('div');
@@ -3796,14 +3999,14 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       ? state.workspaces
           .map((w) => {
             const isActive = w.id === state.activeWorkspaceId;
-            const dotCls = w.valid ? '' : 'is-warn';
-            const dotTip = t(w.valid ? 'ws.validTip' : 'ws.plainTip');
+            const dotCls = workspaceStatus(w, state.activeWorkspaceId);
+            const dotTip = t('ws.' + dotCls);
             return `
               <div class="ws-drop-row ${isActive ? 'is-active' : ''}" data-ws-drop-pick="${escapeHtml(w.id)}">
                 <div class="ws-drop-main">
                   <span class="ws-status-dot ${dotCls}" data-tip="${escapeHtml(dotTip)}"></span>
                   <div class="ws-drop-text">
-                    <span class="ws-drop-name">${escapeHtml(w.name)}</span>
+                    <span class="ws-drop-name"><small class="ws-state">${escapeHtml(dotTip)}</small>${escapeHtml(w.name)}</span>
                     <span class="ws-drop-path">${escapeHtml(w.dir)}</span>
                   </div>
                 </div>
@@ -3878,26 +4081,34 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   async function removeWorkspace(id) {
     const entry = state.workspaces.find(w => w.id === id);
     if (!entry || publishing || state.switching) return;
-    if (id === state.activeWorkspaceId && !(await canLeave())) return;
-    await confirmTask(t('confirm.remove'), t('confirm.removeInfo', { name:entry.name }), t('wb.remove'), async () => {
+    if (!await askConfirm(t('confirm.removeInfo', { name:entry.name }), {
+      title:t('confirm.remove'), okText:t('wb.remove'),
+    })) return;
+    if (id === state.activeWorkspaceId && !await canLeave()) return;
+    state.switching = true;
+    try {
       await api('/api/workspaces/' + encodeURIComponent(id), { method:'DELETE' });
       await loadWorkbenchData();
       if (state.activeView === 'settings') await Promise.all([renderSettingsWorkspaces(), refreshIdentity()]);
-    }, 'neutral');
+    } catch (err) { reportFailure(err); }
+    finally { state.switching = false; }
   }
 
   async function changeWorkspace(id) {
-    if (publishing || state.switching || (id && id === state.activeWorkspaceId) || !(await canLeave())) return;
+    if (publishing || state.switching) return;
+    if (id && !state.workspaces.find(w => w.id === id)?.valid) return showNotice(t('ws.unavailable'));
+    if (id && id === state.activeWorkspaceId) return;
+    let dir;
+    if (!id) {
+      dir = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : await askText(t('ui.pick'));
+      if (!dir) return;
+    }
+    if (!await canLeave()) return;
     const settings = state.activeView === 'settings';
     const overlay = $('ws-transition');
     const y = $('view-settings').scrollTop;
     state.switching = true;
     try {
-      let dir;
-      if (!id) {
-        dir = window.hoshinoDesktop ? await window.hoshinoDesktop.pickWorkspace() : await askText(t('ui.pick'));
-        if (!dir) return;
-      }
       document.body.inert = true;
       overlay.classList.remove('hidden');
       const delay = new Promise(resolve => setTimeout(resolve, reduceEffects.matches ? 0 : 700));
@@ -3923,7 +4134,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   }
 
   function renderStartPage() {
-    const empty = !state.workspaceValid || (!state.current && !state.posts.length);
+    const empty = !state.workspaceValid || (!state.current && !state.posts.length && !pendingFiles().length);
     $('view-editor').classList.toggle('is-empty', empty);
     $('start-page').classList.toggle('hidden', !empty);
     for (const btn of document.querySelectorAll('.rail-btn')) {
@@ -4311,6 +4522,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (rev !== wsRevision) return;
       state.workspaces = data.workspaces || [];
       state.activeWorkspaceId = data.activeWorkspaceId || '';
+      syncWorkspaceDot();
     } catch {}
     const current = state.workspaces.find(w => w.id === state.activeWorkspaceId);
     $('about-context').textContent = t('pref.context', { name:current?.name || '—', n:state.workspaces.length });
@@ -4387,9 +4599,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (el.type === 'checkbox') el.checked = val;
       else el.value = val;
     }
+    $('naming-example').textContent = { original:'lake.webp', date:'20261228-a3f9c2.webp', article:'post-01.webp' }[prefs.naming];
     document.querySelector('[data-pref=quality]').disabled = !prefs.webp;
     $('quality-value').value = prefs.quality + '%';
-    $('meta-touch-updated').checked = prefs.updated;
+    if (!state.dirty) $('meta-touch-updated').checked = prefs.updated;
     if ($('color-picker')) $('color-picker').value = prefs.accent;
     const customList = prefs.recent.filter((c) => !PRESET_ACCENTS.has(c.toLowerCase())).slice(0, MAX_CUSTOM_COLORS);
     const activeHex = (localStorage.getItem('hoshino-studio-accent') || prefs.accent || '#3b82f6').toLowerCase();
@@ -4641,33 +4854,13 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
   function bindWindowEvents() {
     if (window.hoshinoDesktop?.onRequestClose) {
-      let closeDialogPending = false;
       window.hoshinoDesktop.onRequestClose(async () => {
-        if ($('confirm-dialog').open || state.switching) return;
-        if (!state.dirty && !state.saving) {
-          window.hoshinoDesktop.confirmClose?.();
-          return;
-        }
-        if (closeDialogPending) return;
-        closeDialogPending = true;
-        try {
-          const ok = await askConfirm(t('dialog.unsavedClose'), {
-            title: t('confirm.unsaved'), okText: t('dialog.discardChanges'),
-            cancelText: t('dialog.keepEditing'),
-            danger: true,
-          });
-          if (ok) {
-            state.dirty = false;
-            state.saving = false;
-            window.hoshinoDesktop.confirmClose?.();
-          }
-        } finally {
-          closeDialogPending = false;
-        }
+        if ($('confirm-dialog').open || state.switching || batchSaving) return;
+        if (await canLeave()) window.hoshinoDesktop.confirmClose?.();
       });
     } else {
       window.addEventListener('beforeunload', e => {
-        if (state.dirty || state.saving) e.returnValue = false;
+        if (pendingFiles().length || batchSaving || state.saving) e.returnValue = false;
       });
     }
 
@@ -4832,7 +5025,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
     $('search-posts').addEventListener('input', renderEditorPostList);
     $('save-post').onclick = saveCurrent;
+    $('save-all').onclick = saveAll;
     $('article-state').onchange = () => markDirty();
+    $('meta-touch-updated').onchange = () => { if (state.current) markDirty(); };
     $('post-list').onclick = e => {
       const file = e.target.closest('[data-filename]')?.dataset.filename;
       if (!file) return;
@@ -5068,6 +5263,11 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       }
 
       try {
+        if (!await canLeave()) {
+          e.target.value = state.currentBranch;
+          syncAllCustomSelects();
+          return;
+        }
         setStatus(t('git.switchingBranch', { target }));
         await api('/api/git/branches/checkout', { method: 'POST', body: JSON.stringify({ branch: target }) });
         commitDetailCache.clear();
@@ -5112,8 +5312,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
 
     $('new-branch-btn')?.addEventListener('click', async () => {
-      const name = await askText(t('git.newBranchPrompt'));
-      if (!name || !name.trim()) return;
+      const name = await askBranch();
+      if (!name || !await canLeave()) return;
       try {
         await api('/api/git/branches/create', { method: 'POST', body: JSON.stringify({ name: name.trim() }) });
         commitDetailCache.clear();
@@ -5154,6 +5354,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
 
     $('git-pull-btn')?.addEventListener('click', async () => {
+      if (!await canLeave()) return;
       const btn = $('git-pull-btn');
       const remote = $('git-remote-select')?.value || 'origin';
       btn.disabled = true;
@@ -5204,6 +5405,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       }
     });
     $('run-build-btn').addEventListener('click', async () => {
+      if (!await canLeave()) return;
       const btn = $('run-build-btn');
       const labelSpan = btn.querySelector('span');
       const oldText = labelSpan ? labelSpan.textContent : btn.textContent;
@@ -5257,6 +5459,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       }
     });
     $('do-push-btn').addEventListener('click', async () => {
+      if (!await canLeave()) return;
       const remote = $('git-remote-select')?.value || 'origin';
       const branch = state.currentBranch || '';
       const run = async () => {
@@ -5372,6 +5575,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('setting-lang')?.addEventListener('change', (e) => {
       window.hoshinoI18n?.setLang(e.target.value);
       intro?.translate();
+      syncWorkspaceDot();
+      syncDraftList();
       $('setting-bg-status').textContent = t(document.documentElement.classList.contains('has-custom-bg') ? 'settings.bgCustom' : 'settings.bgDefault');
       loadAiEnvStatus();
       fetchAvailableModels(false);
@@ -5607,6 +5812,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       api('/api/posts').catch(() => null),
     ]);
     if (state.workspaceDir !== meta.workspaceDir) {
+      edits.bind(meta.workspaceDir);
       clearArticle();
       state.posts = [];
       state.images = [];
@@ -5645,6 +5851,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if ($('settings-about-ver')) $('settings-about-ver').textContent = `v${meta.version} · ${t('settings.aboutDesc')}`;
     state.workspaces = meta.workspaces || [];
     state.activeWorkspaceId = meta.activeWorkspaceId || '';
+    syncWorkspaceDot();
     if (meta.hasCustomBg && !$('custom-bg-layer').classList.contains('has-bg')) applyCustomBackground('/api/custom-bg');
     if ($('workspace-name')) {
       $('workspace-name').textContent = meta.workspaceName || t('top.workspace');

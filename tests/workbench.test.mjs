@@ -181,3 +181,68 @@ test('async Git snapshot, details, diff, and deploy config match sync helpers', 
   const brief = await getGitStatusSnapshotAsync(dir, true);
   assert.deepEqual(brief, getDetailedGitStatus(dir, true));
 });
+
+import { Drafts, workspaceStatus } from '../renderer/drafts.js';
+import { suggestBranch, validBranch } from '../renderer/publishing.js';
+import { getPostByFilename, savePostByFilename } from '../core/posts.mjs';
+
+test('only the active valid site is green', () => {
+  assert.equal(workspaceStatus({ id:'one', valid:true }, 'one'), 'current');
+  assert.equal(workspaceStatus({ id:'two', valid:true }, 'one'), 'standby');
+  assert.equal(workspaceStatus({ id:'one', valid:false }, 'one'), 'missing');
+});
+
+test('branch examples and cleaned suggestions meet local branch rules', () => {
+  const now = new Date(2026, 11, 29);
+  assert.equal(suggestBranch('草稿', now), 'draft/20261229');
+  assert.equal(suggestBranch('新主題'), 'feat/new-theme');
+  assert.equal(suggestBranch('fix/修复', now), 'fix/20261229');
+  assert.equal(suggestBranch('feat/New layout'), 'feat/new-layout');
+  for (const value of ['-bad', 'HEAD', 'nm.lock','end.', '.bad','foo//bar','foo/..','draft/','a b','备份','草稿']) {
+    assert.equal(validBranch(value), false);
+    assert.equal(validBranch(suggestBranch(value)), true);
+  }
+});
+
+test('inactive drafts save serially, retain failed edits and cannot leak between workspaces', async () => {
+  const edits = new Drafts();
+  edits.bind('one');
+  for (const filename of ['a','b','c']) edits.hold({ post:{ filename }, payload:{ content:filename } });
+  assert.throws(() => edits.bind('two'));
+  assert.deepEqual(edits.files('d'), ['a','b','c','d']);
+  let writing = false;
+  const failed = await edits.flush(async (file, data) => {
+    assert.equal(writing, false);
+    writing = true;
+    await Promise.resolve();
+    writing = false;
+    if (file === 'b') throw new Error('disk');
+    assert.equal(data.content, file);
+  });
+  assert.deepEqual(failed.map(item => item.file), ['b']);
+  assert.equal(edits.get('b').payload.content, 'b');
+  assert.deepEqual(edits.files(), ['b']);
+  edits.clear();
+  edits.bind('two');
+  assert.equal(edits.has('b'), false);
+});
+
+test('stale editor buffers never overwrite later disk edits', t => {
+  const dir = temporary(t);
+  const original = createPost(dir, { title:'Test' });
+  const next = savePostByFilename(dir, original.filename, {
+    ...original, content:'first', expectedVersion:original.sourceVersion,
+  });
+  assert.notEqual(next.sourceVersion, original.sourceVersion);
+  assert.throws(() => savePostByFilename(dir, original.filename, {
+    ...original, content:'stale', expectedVersion:original.sourceVersion,
+  }), /POST_CHANGED/);
+  assert.equal(getPostByFilename(dir, original.filename).content.trim(), 'first');
+});
+
+test('gallery upload with article numbering falls back to a date', async t => {
+  const dir = temporary(t);
+  const buffer = await sharp({ create:{width:2,height:2,channels:3,background:'red'} }).png().toBuffer();
+  const result = await importImageBuffer(dir, {buffer, originalName:'lake.png', naming:'article'});
+  assert.match(result.webPath, /^\/img\/\d{8}-[a-f0-9]{6}\.webp$/);
+});

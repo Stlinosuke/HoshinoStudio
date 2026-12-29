@@ -40,7 +40,7 @@
         </div>
         <button id="workspace-pick-btn" class="btn btn-soft" data-tip="管理与切换工作区" data-i18n-tip="top.workspaceTip" aria-haspopup="true" aria-expanded="false">
           <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
-          <span id="workspace-name" data-i18n="top.workspace">选择工作区</span>
+          <span id="workspace-dot" class="ws-status-dot" hidden></span><span id="workspace-name" data-i18n="top.workspace">选择工作区</span>
           <svg class="ui-ico dropdown-arrow" style="width:13px;height:13px;opacity:0.65;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
       </div>
@@ -147,18 +147,27 @@
                       <b>status:</b> <span data-i18n="intro.public"></span><br/>
                       <b>---</b><br/><br/>
                       <span data-i18n="intro.line"></span><br/>
-                      ![<span data-i18n="intro.mist"></span>](/img/lake.webp)<br/><br/>
-                      $$ E = \frac{1}{2}mv^2 $$
+                      <div id="source-sample">
+                        <div id="source-image">![<span data-i18n="intro.mist"></span>](/img/lake.webp)</div>
+                        <div id="source-formula">$$ E = \frac{1}{2}mv^2 $$</div>
+                      </div>
                     </div>
                   </div>
                   <div class="mock-pane is-paper">
                     <p class="mock-h"><span data-i18n="intro.sample"></span></p>
                     <p class="mock-p"><span data-i18n="intro.line"></span><span data-i18n="intro.bird"></span></p>
-                    <div class="mock-img-drag">
-                      <span><span data-i18n="intro.mist"></span> · lake.webp</span>
-                      <span class="drag-pill" data-i18n="intro.s2.drag"></span>
+                    <div class="drag-stage">
+                      <div class="drag-img-card drag-block">
+                        <img src="/studio/assets/onboarding-lake.webp" alt="">
+                        <span class="lake-caption"><span data-i18n="intro.mist"></span> · lake.webp</span>
+                        <span class="drag-pill" data-i18n="intro.s2.drag"></span>
+                      </div>
+                      <div class="drag-formula-card drag-block">E = ½mv²</div>
+                      <i class="insert-line" aria-hidden="true"></i><i class="press-wave" aria-hidden="true"></i>
+                      <svg aria-hidden="true" class="ghost-cursor" viewBox="0 0 24 24" fill="white" stroke="#182230" stroke-width="1.8" stroke-linejoin="round">
+                        <path d="M5 3l14 9-6 1.5L9.5 20 5 3z"/>
+                      </svg>
                     </div>
-                    <div class="mock-math">E = ½mv²</div>
                   </div>
                 </div>
               </div>
@@ -286,7 +295,7 @@
 
               <div class="appear-stage glass-card k-reveal k-d2">
                 <div class="appear-preview-copy">
-                  <h3 data-i18n="intro.s5.previewTitle"></h3>
+                  <h3><span data-i18n="intro.s5.previewTitle"></span> <small data-i18n="intro.s5.badge"></small></h3>
                   <p data-i18n="intro.s5.previewDesc"></p>
                 </div>
                 <div class="appear-preview-actions">
@@ -295,6 +304,7 @@
                 </div>
               </div>
 
+              <span class="appearance-note" role="status" hidden></span>
               <div class="appear-dock glass-card k-reveal k-d3">
                 <div>
                   <div class="pref-label" data-i18n="intro.pref.theme"></div>
@@ -633,6 +643,7 @@
               <button id="editor-sort-dir" class="icon-btn sort-dir-btn" title="切换升序 / 降序" data-i18n-title="sort.toggleDir">↓</button>
             </div>
           </div>
+          <button type="button" id="save-all" class="btn btn-soft" hidden></button>
           <div id="post-list" class="post-list"></div>
         </aside>
 
@@ -1121,7 +1132,7 @@
           <div class="settings-group">
             <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.webp"></strong><span class="muted" data-i18n="pref.webp"></span></div><input data-pref="webp" type="checkbox" class="fl-switch" ></div>
             <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.quality"></strong><span class="muted" data-i18n="pref.quality"></span></div><div class="quality"><input class="scale-slider" type="range" min="60" max="95" data-pref="quality"><output id="quality-value"></output></div></div>
-            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.naming"></strong><span class="muted" data-i18n="pref.naming"></span></div><select data-pref="naming"><option value="original" data-i18n="wb.original"></option><option value="date" data-i18n="wb.date"></option><option value="article" data-i18n="wb.article"></option></select></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.naming"></strong><span class="muted" data-i18n="pref.naming"></span><code id="naming-example" aria-live="polite"></code></div><select data-pref="naming"><option value="original" data-i18n="wb.original"></option><option value="date" data-i18n="wb.date"></option><option value="article" data-i18n="wb.article"></option></select></div>
           </div>
           <div id="sec-look" class="settings-section-title" data-i18n="wb.look">外观与主题</div>
           <div class="settings-group">
@@ -1727,6 +1738,60 @@
         <button type="button" id="confirm-cancel" class="btn btn-soft"></button>
         <button type="button" id="confirm-accept" class="btn"></button>
       </div>
+    </dialog>
+    <dialog id="pending-dialog" class="glass-surface studio-sheet" aria-labelledby="pending-title">
+      <form method="dialog">
+        <strong id="pending-title" data-i18n="draft.title"></strong>
+        <span class="muted" data-i18n="draft.caption"></span>
+        <ul id="pending-list"></ul>
+        <div class="dialog-actions">
+          <button value="discard" class="btn btn-soft" data-i18n="draft.discard"></button>
+          <button value="cancel" class="btn btn-soft" id="pending-cancel" autofocus data-i18n="common.cancel"></button>
+          <button value="save" class="btn btn-primary" data-i18n="draft.continue"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="branch-dialog" class="glass-surface studio-sheet" aria-labelledby="branch-title">
+      <form method="dialog">
+        <label id="branch-title" for="branch-input" data-i18n="publish.newBranch"></label>
+        <div class="branch-prefixes">
+          <button type="button" class="btn btn-soft" data-prefix="draft/">draft/</button>
+          <button type="button" class="btn btn-soft" data-prefix="feat/">feat/</button>
+          <button type="button" class="btn btn-soft" data-prefix="fix/">fix/</button>
+        </div>
+        <input id="branch-input" type="text" class="search-input" autocomplete="off" spellcheck="false" autofocus aria-describedby="branch-hint">
+        <div class="branch-feedback" aria-live="polite">
+          <span id="branch-hint" class="muted"></span>
+          <button id="branch-suggestion" type="button" class="btn btn-soft" hidden></button>
+        </div>
+        <details class="branch-guide">
+          <summary data-i18n="branch.help"></summary>
+          <div class="branch-examples">
+            <div class="branch-graph">
+              <svg viewBox="0 0 38 144" preserveAspectRatio="none" fill="none" stroke-width="2" aria-hidden="true">
+                <path d="M7 24V120" stroke="var(--studio-accent)"/>
+                <path d="M7 24 C7 48 29 40 29 72" stroke="#16a579"/>
+                <path d="M29 72 C29 104 7 96 7 120" stroke="#16a579" stroke-dasharray="4 4"/>
+                <circle cx="7" cy="24" r="5" fill="var(--studio-accent)"/>
+                <circle cx="29" cy="72" r="5" fill="#16a579"/>
+                <circle cx="7" cy="120" r="5" fill="var(--studio-accent)"/>
+              </svg>
+              <span data-i18n="branch.start"></span>
+              <code id="branch-track"></code>
+              <span data-i18n="branch.end"></span>
+            </div>
+            <div class="branch-cards">
+              <button type="button" class="btn btn-soft" data-example="draft/" data-i18n="branch.long"></button>
+              <button type="button" class="btn btn-soft" data-example="feat/new-theme" data-i18n="branch.theme"></button>
+              <button type="button" class="btn btn-soft" data-example="fix/" data-i18n="branch.fix"></button>
+            </div>
+          </div>
+        </details>
+        <div class="dialog-actions">
+          <button value="ok" class="btn btn-primary" id="branch-ok" data-i18n="branch.create"></button>
+          <button value="cancel" class="btn btn-soft" data-i18n="common.cancel"></button>
+        </div>
+      </form>
     </dialog>
     <dialog id="text-dialog" class="glass-surface">
       <form method="dialog">

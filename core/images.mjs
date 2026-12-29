@@ -73,7 +73,7 @@ export async function importImageBuffer(workspaceDir, { buffer, originalName = '
   }
   const post = path.parse(String(article || '')).name.replace(/[^\w\u4e00-\u9fa5-]/g, '-');
   const numbered = naming === 'article' && post;
-  const stem = (numbered ? post : naming === 'date' ? new Date().toISOString().slice(0,10).replaceAll('-', '') + '-' + randomBytes(3).toString('hex') : base || 'img').slice(0,90);
+  const stem = (numbered ? post : naming === 'date' || naming === 'article' ? new Date().toISOString().slice(0,10).replaceAll('-', '') + '-' + randomBytes(3).toString('hex') : base || 'img').slice(0,90);
   let finalBase, outPath, outFile;
   for (let n = 1; ; n++) {
     finalBase = numbered || n > 1 ? `${stem}-${String(n).padStart(2,'0')}` : stem;
