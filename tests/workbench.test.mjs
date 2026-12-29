@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
 import { TITLEBAR_HEIGHT, windowChrome } from '../electron/desktop.mjs';
@@ -12,6 +13,7 @@ import { commitChanges, getCommitHistory, getCommitDetails, getCommitDetailsAsyn
   getCommitDiffContext, getDeployConfig, getDeployConfigAsync, getGitStatusSnapshotAsync, listBranches, mergeCandidates, mergeDraft, pushChanges } from '../core/git.mjs';
 import { importImageBuffer } from '../core/images.mjs';
 import { createPost } from '../core/posts.mjs';
+import { fetchAiWithTimeout } from '../server/bridge.mjs';
 
 function temporary(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-test-'));
@@ -284,4 +286,28 @@ test('mergeDraft detects conflicts cleanly and supports theirs/ours resolution',
   mergeDraft(second.dir, { source: 'draft/conflict', target: 'main', strategy: 'ours' });
   assert.equal(fs.readFileSync(path.join(second.dir, second.rel), 'utf8').replace(/\r\n/g, '\n'), 'line 1\nmain line\n');
   assert.equal(getCommitHistory(second.dir, 10, '', true)[0].parents.length, 2);
+});
+
+test('fetchAiWithTimeout aborts hanging upstream requests with 504 AI_TIMEOUT and reports network errors', async t => {
+  const hanging = http.createServer(() => {
+    // Intentionally never respond to verify timeout handling.
+  });
+  await new Promise(resolve => hanging.listen(0, '127.0.0.1', resolve));
+  t.after(() => hanging.close());
+  const { port } = hanging.address();
+
+  await assert.rejects(
+    () => fetchAiWithTimeout(`http://127.0.0.1:${port}/chat/completions`, { method: 'POST' }, { timeoutMs: 120 }),
+    err => err.code === 'AI_TIMEOUT' && err.statusCode === 504 && err.timeoutSec === 0
+  );
+
+  const closed = http.createServer();
+  await new Promise(resolve => closed.listen(0, '127.0.0.1', resolve));
+  const closedPort = closed.address().port;
+  await new Promise(resolve => closed.close(resolve));
+
+  await assert.rejects(
+    () => fetchAiWithTimeout(`http://127.0.0.1:${closedPort}/chat/completions`, { method: 'POST' }, { timeoutMs: 1000 }),
+    err => err.code === 'AI_NETWORK' && err.statusCode === 502 && err.message.length > 0
+  );
 });

@@ -143,6 +143,44 @@ async function checkOllama(baseUrl = 'http://127.0.0.1:11434') {
   }
 }
 
+export async function fetchAiWithTimeout(url, options = {}, { timeoutMs = 45_000, res = null } = {}) {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, timeoutMs);
+  const onClose = () => {
+    if (res && !res.writableEnded && !timedOut) ctrl.abort();
+  };
+  res?.once('close', onClose);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } catch (err) {
+    if (timedOut) {
+      const timeoutErr = new Error(`请求超时（超过 ${Math.round(timeoutMs / 1000)} 秒未响应）`);
+      timeoutErr.code = 'AI_TIMEOUT';
+      timeoutErr.statusCode = 504;
+      timeoutErr.timeoutSec = Math.round(timeoutMs / 1000);
+      throw timeoutErr;
+    }
+    if (err?.name === 'AbortError') {
+      const abortErr = new Error('已取消请求');
+      abortErr.code = 'AI_ABORTED';
+      abortErr.statusCode = 499;
+      throw abortErr;
+    }
+    const reason = err?.cause?.code || err?.cause?.message || err?.message || String(err);
+    const netErr = new Error(reason);
+    netErr.code = 'AI_NETWORK';
+    netErr.statusCode = 502;
+    throw netErr;
+  } finally {
+    clearTimeout(timer);
+    res?.off('close', onClose);
+  }
+}
+
 export function startBridgeServer({
   getWorkspace,
   setWorkspace,
@@ -594,14 +632,38 @@ export function startBridgeServer({
           payload.reasoning_effort = effort;
         }
 
-        const up = await fetch(`${base.replace(/\/+$/, '')}/chat/completions`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-        });
+        const timeoutMs = isReasoner ? 90_000 : 45_000;
+        logger?.info('ai', `chat start provider=${provider} model=${model} timeout=${timeoutMs / 1000}s`);
+        let up;
+        try {
+          up = await fetchAiWithTimeout(`${base.replace(/\/+$/, '')}/chat/completions`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+          }, { timeoutMs, res });
+        } catch (err) {
+          if (err?.code === 'AI_TIMEOUT') {
+            logger?.warn('ai', `chat timeout after ${err.timeoutSec}s provider=${provider} model=${model}`);
+            if (!res.writableEnded) return sendJson(res, 504, { error: 'AI_TIMEOUT', timeoutSec: err.timeoutSec });
+            return;
+          }
+          if (err?.code === 'AI_ABORTED') {
+            logger?.info('ai', `chat aborted provider=${provider} model=${model}`);
+            if (!res.writableEnded) return sendJson(res, 499, { error: 'AI_ABORTED' });
+            return;
+          }
+          logger?.warn('ai', `chat network error provider=${provider} model=${model}: ${err.message}`);
+          if (!res.writableEnded) return sendJson(res, 502, { error: `连接模型接口失败：${err.message}` });
+          return;
+        }
         const text = await up.text();
         if (!up.ok) return sendJson(res, up.status, { error: `模型接口报错 (${up.status}): ${text.slice(0, 300)}` });
-        const parsed = JSON.parse(text);
+        let parsed;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          return sendJson(res, 502, { error: `模型接口返回非 JSON 内容：${text.slice(0, 200)}` });
+        }
         const msgObj = parsed?.choices?.[0]?.message || {};
         return sendJson(res, 200, {
           reply: msgObj.content || '',
@@ -619,21 +681,48 @@ export function startBridgeServer({
         if (!ctx) return sendJson(res, 400, { error: '当前没有可总结的 Git 变更' });
         const headers = { 'Content-Type': 'application/json' };
         if (provider !== 'ollama' && serverKey) headers.Authorization = `Bearer ${serverKey}`;
-        const up = await fetch(`${base.replace(/\/+$/, '')}/chat/completions`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            model,
-            temperature: 0.3,
-            messages: [
-              { role: 'system', content: '只返回 JSON 对象，type 为 content、feat、fix、style、docs 或 chore。summary 为不带前缀的中文提交说明。' + (b.detail ? '首行简述，空行后分点说明。' : '限单行 50 字。') },
-              { role: 'user', content: ctx },
-            ],
-          }),
-        });
+        const isReasoner = /reasoner|r1|o1|o3|o4|thinking|qwq/i.test(model);
+        const payload = {
+          model,
+          messages: [
+            { role: 'system', content: '只返回 JSON 对象，type 为 content、feat、fix、style、docs 或 chore。summary 为不带前缀的中文提交说明。' + (b.detail ? '首行简述，空行后分点说明。' : '限单行 50 字。') },
+            { role: 'user', content: ctx },
+          ],
+        };
+        if (!isReasoner) payload.temperature = 0.3;
+        const timeoutMs = isReasoner ? 60_000 : 30_000;
+        logger?.info('ai', `commit-message start provider=${provider} model=${model} timeout=${timeoutMs / 1000}s`);
+        let up;
+        try {
+          up = await fetchAiWithTimeout(`${base.replace(/\/+$/, '')}/chat/completions`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+          }, { timeoutMs, res });
+        } catch (err) {
+          if (err?.code === 'AI_TIMEOUT') {
+            logger?.warn('ai', `commit-message timeout after ${err.timeoutSec}s provider=${provider} model=${model}`);
+            if (!res.writableEnded) return sendJson(res, 504, { error: 'AI_TIMEOUT', timeoutSec: err.timeoutSec });
+            return;
+          }
+          if (err?.code === 'AI_ABORTED') {
+            logger?.info('ai', `commit-message aborted provider=${provider} model=${model}`);
+            if (!res.writableEnded) return sendJson(res, 499, { error: 'AI_ABORTED' });
+            return;
+          }
+          logger?.warn('ai', `commit-message network error provider=${provider} model=${model}: ${err.message}`);
+          if (!res.writableEnded) return sendJson(res, 502, { error: `连接模型接口失败：${err.message}` });
+          return;
+        }
         const text = await up.text();
         if (!up.ok) return sendJson(res, up.status, { error: `模型接口报错 (${up.status}): ${text.slice(0, 300)}` });
-        const msg = (JSON.parse(text)?.choices?.[0]?.message?.content || '').trim().replace(/^["'`]+|["'`]+$/g, '').trim();
+        let parsed;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          return sendJson(res, 502, { error: `模型接口返回非 JSON 内容：${text.slice(0, 200)}` });
+        }
+        const msg = (parsed?.choices?.[0]?.message?.content || '').trim().replace(/^["'`]+|["'`]+$/g, '').trim();
         return sendJson(res, 200, { message: msg });
       }
 

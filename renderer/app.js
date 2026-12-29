@@ -500,15 +500,62 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     $('dirty-dot').classList.toggle('hidden', !flag);
   }
   async function api(url, opts = {}) {
-    const resp = await fetch(url, {
-      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-      ...opts,
-    });
+    const { timeoutMs, signal: externalSignal, ...fetchOpts } = opts;
+    let ctrl = null;
+    let timer = null;
+    let timedOut = false;
+    const onExternalAbort = () => ctrl?.abort();
+    if (timeoutMs || externalSignal) {
+      ctrl = new AbortController();
+      if (externalSignal) {
+        if (externalSignal.aborted) ctrl.abort();
+        else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+      if (timeoutMs) {
+        timer = setTimeout(() => {
+          timedOut = true;
+          ctrl.abort();
+        }, timeoutMs);
+      }
+    }
+    let resp;
+    try {
+      resp = await fetch(url, {
+        headers: { 'Content-Type': 'application/json', ...(fetchOpts.headers || {}) },
+        ...fetchOpts,
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+    } catch (err) {
+      if (timedOut) {
+        const timeoutErr = new Error(t('ai.timeout', { sec: Math.round(timeoutMs / 1000) }));
+        timeoutErr.code = 'AI_TIMEOUT';
+        throw timeoutErr;
+      }
+      if (err?.name === 'AbortError' && externalSignal?.aborted) {
+        const abortErr = new Error(t('ai.aborted'));
+        abortErr.code = 'AI_ABORTED';
+        throw abortErr;
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+    }
     const data = await resp.json();
     if (data.error === 'POST_CHANGED') throw new Error(t('draft.conflict'));
     if (data.error === 'LOG_UNWRITABLE') throw new Error(t('runtime.logs'));
     if (data.error === 'NODE_MISSING') throw new Error(t('runtime.node'));
     if (data.error === 'GIT_MISSING') throw new Error(t('runtime.git'));
+    if (data.error === 'AI_TIMEOUT') {
+      const timeoutErr = new Error(t('ai.timeout', { sec: data.timeoutSec || 45 }));
+      timeoutErr.code = 'AI_TIMEOUT';
+      throw timeoutErr;
+    }
+    if (data.error === 'AI_ABORTED') {
+      const abortErr = new Error(t('ai.aborted'));
+      abortErr.code = 'AI_ABORTED';
+      throw abortErr;
+    }
     if (data.summary === 'NODE_MISSING') data.summary = data.output = t('runtime.node');
     if (!resp.ok) {
       const error = new Error(data.error || t('ui.reqFailed', { status: resp.status }));
@@ -3121,7 +3168,9 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     window.getSelection()?.removeAllRanges();
   }
 
+  let aiChatController = null;
   async function askAi(instruction, options = {}) {
+    if (aiChatController) return;
     saveAiConfig();
     const provider = $('ai-provider')?.value || 'deepseek';
     const baseUrl = ($('ai-base-url')?.value || 'https://api.deepseek.com/v1').trim();
@@ -3171,10 +3220,18 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     state.chatMessages.push(aiPlaceholder);
     renderAiChatStream();
 
-    $('ai-send-btn').disabled = true;
+    const isReasoner = /reasoner|r1|o1|o3|o4|thinking|qwq/i.test(model);
+    const sendBtn = $('ai-send-btn');
+    aiChatController = new AbortController();
+    if (sendBtn) {
+      sendBtn.textContent = t('ai.stop');
+      sendBtn.dataset.stopping = '1';
+    }
     try {
       const { reply, reasoning } = await api('/api/ai/chat', {
         method: 'POST',
+        timeoutMs: isReasoner ? 95_000 : 50_000,
+        signal: aiChatController.signal,
         body: JSON.stringify({
           provider,
           baseUrl,
@@ -3194,10 +3251,16 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       renderAiChatStream();
     } catch (err) {
       aiPlaceholder.loading = false;
-      aiPlaceholder.content = t('ai.reqFailed', { err: err.message });
+      aiPlaceholder.content = err?.code === 'AI_ABORTED'
+        ? t('ai.aborted')
+        : t('ai.reqFailed', { err: err.message });
       renderAiChatStream();
     } finally {
-      $('ai-send-btn').disabled = false;
+      aiChatController = null;
+      if (sendBtn) {
+        sendBtn.textContent = t('ai.send');
+        delete sendBtn.dataset.stopping;
+      }
     }
   }
 
@@ -5427,20 +5490,27 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     $('ai-commit-btn').addEventListener('click', async () => {
       const paths = checkedPaths();
-      if (!paths.length) return setStatus(t('wb.choose'));
+      if (!paths.length) {
+        setStatus(t('wb.choose'));
+        pushNotification({ type: 'warning', title: t('wb.choose'), body: t('wb.choose') });
+        return;
+      }
       const context = selectionContext;
       const previousText = $('commit-msg-input').value;
       const btn = $('ai-commit-btn');
       const oldText = btn.textContent;
+      const model = ($('ai-chat-model')?.value || getConfiguredModels()[0] || 'deepseek-chat').trim();
+      const isReasoner = /reasoner|r1|o1|o3|o4|thinking|qwq/i.test(model);
       btn.disabled = true;
       btn.textContent = t('publish.summarizing');
       try {
         const res = await api('/api/ai/commit-message', {
           method: 'POST',
+          timeoutMs: isReasoner ? 65_000 : 35_000,
           body: JSON.stringify({ paths, detail: prefs.detail,
             provider: $('ai-provider')?.value || 'deepseek',
             baseUrl: ($('ai-base-url')?.value || 'https://api.deepseek.com/v1').trim(),
-            model: ($('ai-chat-model')?.value || getConfiguredModels()[0] || 'deepseek-chat').trim(),
+            model,
           }),
         });
         if (res.message && previousText === $('commit-msg-input').value && context === selectionContext && JSON.stringify(paths) === JSON.stringify(checkedPaths())) {
@@ -5606,6 +5676,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       b.addEventListener('click', () => askAi(map[b.dataset.aiAction], { mode: state.lastAiTarget?.text ? 'selection' : 'article' }));
     });
     $('ai-send-btn')?.addEventListener('click', () => {
+      if (aiChatController) {
+        aiChatController.abort();
+        return;
+      }
       const val = $('ai-prompt').value.trim();
       if (val) {
         $('ai-prompt').value = '';
