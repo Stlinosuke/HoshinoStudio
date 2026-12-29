@@ -24,7 +24,7 @@ export function auditPackage() {
   assert.deepEqual(leaks, [], 'Forbidden package entries: ' + leaks.join(', '));
   for (const name of [
     'package.json', 'electron/main.mjs', 'electron/preload.cjs', 'server/bridge.mjs',
-    'core/runtime.mjs', 'core/app-paths.mjs', 'renderer/index.html', 'renderer/app.js',
+    'core/runtime.mjs', 'core/deps.mjs', 'core/app-paths.mjs', 'renderer/index.html', 'renderer/app.js',
     'renderer/drafts.js', 'renderer/assets/onboarding-lake.webp', 'renderer/onboarding.js', 'renderer/onboarding.css', 'core/workspace.mjs',
     'renderer/i18n.js', 'renderer/workbench.css', 'renderer/studio.css',
     'node_modules/codemirror/lib/codemirror.js', 'node_modules/katex/dist/katex.min.js',
