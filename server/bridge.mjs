@@ -452,7 +452,22 @@ export function startBridgeServer({
         return sendJson(res, 200, snapshot);
       }
       if (method === 'GET' && pathname === '/api/git/identity') return sendJson(res, 200, gitIdentity(ws));
-      if (method === 'POST' && pathname === '/api/git/merge') return sendJson(res, 200, mergeDraft(ws, await readJsonBody(req)));
+      if (method === 'POST' && pathname === '/api/git/merge') {
+        try {
+          return sendJson(res, 200, mergeDraft(ws, await readJsonBody(req)));
+        } catch (err) {
+          if (err?.code === 'MERGE_CONFLICT') {
+            return sendJson(res, 409, {
+              error: 'MERGE_CONFLICT',
+              conflicts: err.conflicts || [],
+              source: err.source || '',
+              target: err.target || '',
+              strategy: err.strategy || 'default',
+            });
+          }
+          throw err;
+        }
+      }
       if (method === 'GET' && pathname === '/api/git/history') {
         const ref = urlObj.searchParams.get('ref') || '';
         const limit = Math.min(100, Math.max(1, Number(urlObj.searchParams.get('limit') || 25) || 25));

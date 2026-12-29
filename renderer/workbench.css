@@ -567,10 +567,12 @@ dialog.studio-sheet {
 .studio-sheet .dialog-actions, .branch-prefixes, .branch-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .studio-sheet .dialog-actions { justify-content: end; }
 #branch-ok { order: 1; }
-#pending-list { max-height: 36vh; overflow: auto; margin: 0; padding: 14px 16px 14px 32px;
+#pending-list, #merge-conflict-list { max-height: 36vh; overflow: auto; margin: 0; padding: 14px 16px 14px 32px;
   border-radius: 12px; background: var(--fl-block); overflow-wrap: anywhere; line-height: 1.8; }
 #pending-dialog [value=discard] { margin-right: auto; color: #dc5353; }
-#branch-title, #pending-title { font-size: 17px; font-weight: 650; }
+#branch-title, #pending-title, #merge-conflict-title { font-size: 17px; font-weight: 650; }
+#merge-conflict-desc, #merge-conflict-hint { margin: 0; line-height: 1.6; font-size: var(--fs-sm); }
+#merge-conflict-cancel { margin-right: auto; }
 .branch-prefixes .btn, #branch-suggestion { font: 600 12px monospace; min-height: 27px; border-radius: 99px; padding: 4px 12px; }
 #branch-input { width: 100%; }
 #branch-hint.is-valid { color: #16a579; }

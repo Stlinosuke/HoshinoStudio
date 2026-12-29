@@ -246,3 +246,42 @@ test('gallery upload with article numbering falls back to a date', async t => {
   const result = await importImageBuffer(dir, {buffer, originalName:'lake.png', naming:'article'});
   assert.match(result.webPath, /^\/img\/\d{8}-[a-f0-9]{6}\.webp$/);
 });
+
+test('mergeDraft detects conflicts cleanly and supports theirs/ours resolution', t => {
+  const setupConflict = () => {
+    const r = repo(t);
+    const rel = 'src/content/posts/conflict.md';
+    fs.mkdirSync(path.join(r.dir, 'src/content/posts'), { recursive: true });
+    r.write(rel, 'line 1\nbase line\n');
+    r.git('add', rel);
+    r.git('commit', '-m', 'add conflict fixture');
+    r.git('switch', '-c', 'draft/conflict');
+    r.write(rel, 'line 1\ndraft line\n');
+    r.git('add', rel);
+    r.git('commit', '-m', 'draft change');
+    r.git('switch', 'main');
+    r.write(rel, 'line 1\nmain line\n');
+    r.git('add', rel);
+    r.git('commit', '-m', 'main change');
+    return { ...r, rel };
+  };
+
+  const first = setupConflict();
+  assert.throws(
+    () => mergeDraft(first.dir, { source: 'draft/conflict', target: 'main' }),
+    err => err.code === 'MERGE_CONFLICT'
+      && err.statusCode === 409
+      && err.conflicts.includes(first.rel)
+  );
+  assert.deepEqual(getDetailedGitStatus(first.dir).files, []);
+  assert.equal(fs.existsSync(path.join(first.dir, '.git', 'MERGE_HEAD')), false);
+
+  mergeDraft(first.dir, { source: 'draft/conflict', target: 'main', strategy: 'theirs' });
+  assert.equal(fs.readFileSync(path.join(first.dir, first.rel), 'utf8').replace(/\r\n/g, '\n'), 'line 1\ndraft line\n');
+  assert.equal(getCommitHistory(first.dir, 10, '', true)[0].parents.length, 2);
+
+  const second = setupConflict();
+  mergeDraft(second.dir, { source: 'draft/conflict', target: 'main', strategy: 'ours' });
+  assert.equal(fs.readFileSync(path.join(second.dir, second.rel), 'utf8').replace(/\r\n/g, '\n'), 'line 1\nmain line\n');
+  assert.equal(getCommitHistory(second.dir, 10, '', true)[0].parents.length, 2);
+});

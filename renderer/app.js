@@ -513,6 +513,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (!resp.ok) {
       const error = new Error(data.error || t('ui.reqFailed', { status: resp.status }));
       error.status = resp.status;
+      error.code = data.error;
+      error.data = data;
       throw error;
     }
     return data;
@@ -2462,25 +2464,74 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     return askConfirm(t('confirm.publishInfo', { n:paths.length, branch, remote }),
       { title:t('confirm.publish'), okText:t('wb.publish'), run });
   }
+  function askMergeConflict(source, target, conflicts = []) {
+    const dialog = $('merge-conflict-dialog');
+    if (dialog.open) return Promise.resolve('cancel');
+    $('merge-conflict-desc').textContent = t('merge.conflictDesc', { source, target });
+    $('merge-conflict-hint').textContent = t('merge.conflictHint');
+    const list = $('merge-conflict-list');
+    list.replaceChildren(...conflicts.map(file => {
+      const li = document.createElement('li');
+      li.textContent = file;
+      return li;
+    }));
+    list.hidden = !conflicts.length;
+    dialog.returnValue = '';
+    return new Promise(resolve => {
+      dialog.addEventListener('close', () => resolve(dialog.returnValue || 'cancel'), { once: true });
+      dialog.showModal();
+      $('merge-conflict-theirs').focus({ preventScroll: true });
+    });
+  }
+
   async function mergeBranch(source, target) {
     if (publishing || state.switching) return;
     if (!await canLeave()) return;
-    const run = async () => {
+    let conflict = null;
+    const executeMerge = async (strategy = 'default') => {
       publishing = true;
       $('view-publish').inert = true;
       try {
-        await api('/api/git/merge', { method:'POST', body:JSON.stringify({ source, target }) });
+        await api('/api/git/merge', { method:'POST', body:JSON.stringify({ source, target, strategy }) });
         await reloadAfterGitChange();
         state.expandedCommitHash = null;
         state.historyScope = 'local';
         $('history-search').value = '';
         await loadPublishCenter();
         $('git-history-list').firstElementChild?.classList.add('just-merged');
-        pushNotification({ title:t('wb.saved'), body:source + ' → ' + target });
-      } catch (err) { reportFailure(err); }
-      finally { publishing = false; $('view-publish').inert = false; }
+        const body = strategy === 'theirs'
+          ? t('merge.resolvedTheirs', { source, target })
+          : strategy === 'ours'
+            ? t('merge.resolvedOurs', { source, target })
+            : source + ' → ' + target;
+        pushNotification({ title:t('wb.saved'), body });
+        return { ok: true };
+      } catch (err) {
+        if (err?.code === 'MERGE_CONFLICT') {
+          if (strategy === 'default') return { conflict: err.data || {} };
+          reportFailure(new Error(t('merge.treeConflict')));
+          return { ok: false };
+        }
+        reportFailure(err);
+        return { ok: false };
+      } finally {
+        publishing = false;
+        $('view-publish').inert = false;
+      }
     };
-    return askConfirm(`${source} → ${target}\n${t('wb.mergeAsk')}`, { title:t('wb.merge'), okText:t('wb.merge'), run });
+    const confirmed = await askConfirm(`${source} → ${target}\n${t('wb.mergeAsk')}`, {
+      title: t('wb.merge'),
+      okText: t('wb.merge'),
+      run: async () => {
+        const res = await executeMerge('default');
+        if (res.conflict) conflict = res.conflict;
+      },
+    });
+    if (!confirmed || !conflict) return;
+    const choice = await askMergeConflict(source, target, conflict.conflicts || []);
+    if (choice === 'theirs' || choice === 'ours') {
+      await executeMerge(choice);
+    }
   }
 
   function initPublishing() {

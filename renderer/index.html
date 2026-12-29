@@ -1751,6 +1751,19 @@
         </div>
       </form>
     </dialog>
+    <dialog id="merge-conflict-dialog" class="glass-surface studio-sheet" aria-labelledby="merge-conflict-title">
+      <form method="dialog">
+        <strong id="merge-conflict-title" data-i18n="merge.conflictTitle"></strong>
+        <p id="merge-conflict-desc" class="muted"></p>
+        <ul id="merge-conflict-list"></ul>
+        <p id="merge-conflict-hint" class="muted"></p>
+        <div class="dialog-actions">
+          <button value="cancel" class="btn btn-soft" id="merge-conflict-cancel" data-i18n="merge.cancel"></button>
+          <button value="ours" class="btn btn-soft" id="merge-conflict-ours" data-i18n="merge.useOurs"></button>
+          <button value="theirs" class="btn btn-primary" id="merge-conflict-theirs" data-i18n="merge.useTheirs"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="branch-dialog" class="glass-surface studio-sheet" aria-labelledby="branch-title">
       <form method="dialog">
         <label id="branch-title" for="branch-input" data-i18n="publish.newBranch"></label>

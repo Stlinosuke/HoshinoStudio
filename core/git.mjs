@@ -811,15 +811,46 @@ export async function getDeployConfigAsync(workspaceDir) {
   };
 }
 
-export function mergeDraft(dir, { source, target }) {
+export function mergeDraft(dir, { source, target, strategy = 'default' }) {
+  const mode = strategy || 'default';
+  if (!['default', 'theirs', 'ours'].includes(mode)) throw new Error('无效的合并策略');
   const current = getDetailedGitStatus(dir);
   if (!runGit(dir, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).status) throw new Error('请先完成正在进行的合并');
   if (current.files.length || !['main', 'master'].includes(target) || target !== current.branch ||
       !mergeCandidates(dir).includes(source)) throw new Error('请先切换到干净的主分支，并确认草稿尚未合并');
-  const result = runGit(dir, ['merge', '--no-ff', '-m', 'content: 合并草稿 ' + source, '--', 'refs/heads/' + source]);
+  const args = ['merge', '--no-ff'];
+  if (mode === 'theirs' || mode === 'ours') args.push('-X', mode);
+  args.push('-m', 'content: 合并草稿 ' + source, '--', 'refs/heads/' + source);
+  const result = runGit(dir, args);
   if (result.status !== 0) {
-    if (!runGit(dir, ['rev-parse', '--verify', 'MERGE_HEAD']).status) runGit(dir, ['merge', '--abort']);
+    const merging = runGit(dir, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).status === 0;
+    if (merging) {
+      let conflicts = runGit(dir, ['diff', '--name-only', '--diff-filter=U']).stdout
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean);
+      if (!conflicts.length) {
+        const statusOut = runGit(dir, ['status', '--porcelain=v1']).stdout;
+        conflicts = statusOut
+          .split(/\r?\n/)
+          .filter(line => /^(UU|AA|DD|AU|UA|DU|UD)\s/.test(line))
+          .map(line => line.slice(3).trim())
+          .filter(Boolean);
+      }
+      runGit(dir, ['merge', '--abort']);
+      const combined = `${result.stdout || ''}\n${result.stderr || ''}`;
+      if (conflicts.length > 0 || /CONFLICT/.test(combined)) {
+        const err = new Error(result.stderr || result.stdout || '合并冲突');
+        err.code = 'MERGE_CONFLICT';
+        err.statusCode = 409;
+        err.conflicts = conflicts;
+        err.source = source;
+        err.target = target;
+        err.strategy = mode;
+        throw err;
+      }
+    }
     throw new Error(result.stderr || result.stdout || '合并失败');
   }
-  return { output: result.stdout };
+  return { output: result.stdout, strategy: mode };
 }
