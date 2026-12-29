@@ -1,5 +1,5 @@
-# Launch via the Windows shell with the default profile, without debugger or manual reveal.
-param([switch]$CloseAfterCheck, [ValidateRange(1,10)][int]$Runs = 1)
+# -Covered needs an opaque maximized window in front. Each run gets a clean profile.
+param([switch]$CloseAfterCheck, [switch]$Covered, [ValidateRange(1,50)][int]$Runs = 1)
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = "$PSHOME\Modules;" + $env:PSModulePath
 Import-Module Microsoft.PowerShell.Utility, Microsoft.PowerShell.Archive
@@ -11,7 +11,7 @@ $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
 if ((Get-Content -LiteralPath "$release/SHA256SUMS.txt") -notcontains "$hash  $($zip.Name)") {
   throw 'ZIP checksum mismatch'
 }
-if (Get-Process -Name HoshinoStudio,HoshinoStudio-Portable* -ErrorAction SilentlyContinue) {
+if (!$Covered -and (Get-Process -Name HoshinoStudio,HoshinoStudio-Portable* -ErrorAction SilentlyContinue)) {
   throw 'Close existing instances first.'
 }
 if (-not ('StudioProbe' -as [type])) {
@@ -25,6 +25,27 @@ public static class StudioProbe {
   struct Rect { public int left, top, right, bottom; }
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Rect rect);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point pt);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect rect);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after,
+      int x, int y, int width, int height, uint flags);
+  public static bool SendToBack(IntPtr h) {
+    // HWND_BOTTOM, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+    return SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x13);
+  }
+  public static bool IsCovered(IntPtr h) {
+    Rect r;
+    if (GetForegroundWindow() == h || !GetWindowRect(h, out r)) return false;
+    // Reject samples where the test window or a child is exposed.
+    for (int x = 1; x <= 3; x++) for (int y = 1; y <= 3; y++) {
+      var pt = new Point(r.left + (r.right-r.left)*x/4, r.top + (r.bottom-r.top)*y/4);
+      var top = WindowFromPoint(pt);
+      if (top == IntPtr.Zero || GetAncestor(top, 2) == h) return false;
+    }
+    return true;
+  }
   // Sample the actual client area, including a centered welcome screen at high DPI.
   // No screenshots leave memory.
   public static bool HasPaint(IntPtr h) {
@@ -82,33 +103,61 @@ Expand-Archive -LiteralPath $zip.FullName -DestinationPath $temp
 $exe = Get-Item -LiteralPath "$temp/HoshinoStudio/HoshinoStudio.exe"
 Write-Output "Extracted $($exe.FullName)"
 for ($i = 1; $i -le $Runs; $i++) {
+  $arguments = ''
+  $show = 1
+  if ($Covered) {
+    $profileDir = New-Item -ItemType Directory -Path (Join-Path $temp "profile-$i")
+    [IO.File]::WriteAllText((Join-Path $profileDir.FullName 'hoshino-studio-config.json'),
+      '{"workspaces":[],"debugLogging":true}')
+    $arguments = '--user-data-dir="' + $profileDir.FullName + '"'
+    $show = 4 # SW_SHOWNOACTIVATE
+  }
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  $shell.ShellExecute($exe.FullName, '', $exe.DirectoryName, 'open', 1)
+  $shell.ShellExecute($exe.FullName, $arguments, $exe.DirectoryName, 'open', $show)
   do {
     Start-Sleep -Milliseconds 80
     $win = Get-Process -Name HoshinoStudio -ErrorAction SilentlyContinue |
       Where-Object { $_.Path -eq $exe.FullName -and (Test-StudioWindow $_) } | Select-Object -First 1
   } until ($win -or $clock.Elapsed.TotalSeconds -gt 45)
   if (!$win) { throw 'No visible window within 45 seconds.' }
-  $visible = $clock.ElapsedMilliseconds
-  while (![StudioProbe]::HasPaint($win.MainWindowHandle)) {
-    if ($clock.Elapsed.TotalSeconds -gt 45) { throw 'Cannot verify client paint' }
-    # Full-size PrintWindow forces synchronous composition. Leave time for Chromium to paint.
-    Start-Sleep -Milliseconds 240
-  }
-  Write-Output "Run $i PID $($win.Id) visible=$visible ms painted=$($clock.ElapsedMilliseconds) ms"
-  1..5 | ForEach-Object {
-    Start-Sleep -Seconds 1
-    if ([StudioProbe]::IsIconic($win.MainWindowHandle)) { throw 'Window minimized during check' }
-    if (!(Test-StudioWindow $win)) { throw 'Window failed visibility recheck' }
-  }
-  Write-Output 'PASS: visible on monitor and responsive for five seconds'
-  if ($CloseAfterCheck -or $i -lt $Runs) {
-    if (!$win.CloseMainWindow() -or !$win.WaitForExit(20000)) { throw 'Normal close did not complete.' }
-    Start-Sleep -Seconds 1
+  $closeWindow = $Covered.IsPresent
+  try {
+    $visible = $clock.ElapsedMilliseconds
+    $h = $win.MainWindowHandle
+    if ($Covered -and ![StudioProbe]::SendToBack($h)) { throw 'Could not place window behind other windows.' }
+    while ($true) {
+      if ($Covered -and ![StudioProbe]::IsCovered($h)) { throw 'Window exposed. Maximize an opaque window and retry.' }
+      if ([StudioProbe]::HasPaint($h)) { break }
+      if ($clock.Elapsed.TotalSeconds -gt 45) { throw 'Cannot verify client paint' }
+      # Full-size PrintWindow forces synchronous composition. Leave time for Chromium to paint.
+      Start-Sleep -Milliseconds 240
+    }
+    Write-Output "Run $i PID $($win.Id) visible=$visible ms painted=$($clock.ElapsedMilliseconds) ms"
+    1..5 | ForEach-Object {
+      Start-Sleep -Seconds 1
+      if ([StudioProbe]::IsIconic($win.MainWindowHandle)) { throw 'Window minimized during check' }
+      if ($Covered -and ![StudioProbe]::IsCovered($h)) { throw 'Window exposed during check.' }
+      if (!(Test-StudioWindow $win)) { throw 'Window failed visibility recheck' }
+    }
+    if ($Covered) {
+      $logs = Join-Path $profileDir.FullName 'debug/logs/studio-*.log'
+      if (!(Select-String -Path $logs -SimpleMatch '"backgroundThrottling":true' -Quiet)) {
+        throw 'Background throttling was not restored on the first frame.'
+      }
+      if (![StudioProbe]::IsCovered($h) -or ![StudioProbe]::HasPaint($h)) {
+        throw 'Could not confirm painted content under cover after five seconds.'
+      }
+    }
+    Write-Output 'PASS: visible on monitor and responsive for five seconds'
+    $closeWindow = $Covered -or $CloseAfterCheck -or $i -lt $Runs
+  } finally {
+    if ($closeWindow) {
+      if (!$win.CloseMainWindow() -or !$win.WaitForExit(20000)) { throw 'Normal close did not complete.' }
+      Start-Sleep -Seconds 1
+    }
   }
 }
-if ($CloseAfterCheck) {
+if ($Covered -or $CloseAfterCheck) {
   $resolved = (Resolve-Path -LiteralPath $temp).Path
   if ($resolved -ne [IO.Path]::GetFullPath($temp) -or (Split-Path $resolved -Leaf) -ne $folder) {
     throw 'Unexpected temporary directory'

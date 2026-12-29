@@ -3,6 +3,11 @@
 All notable changes to **HoshinoStudio Desktop** will be documented in this file.
 本项目由用户策划，并由 **Gemini & GPT 交叉维护**（交接上下文见 [COLLAB_LOG.md](./COLLAB_LOG.md)）。
 
+## [Unreleased]
+
+### Fixed
+- [by GPT] 修复 Windows 下启动窗口被其他应用遮挡时，首屏可能一直空白，直到切到前台才显示的问题。首帧就绪后恢复后台节流。
+
 ## [2.1.0-beta.2] - 2026-12-29 [by GPT]
 
 ### Added

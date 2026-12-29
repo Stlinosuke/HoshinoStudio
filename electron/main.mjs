@@ -176,6 +176,9 @@ function createWindow(port) {
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
+      // On Windows an occluded window can be visible to Electron yet never submit
+      // its first frame. Only opt out of background throttling during startup.
+      backgroundThrottling: process.platform !== 'win32',
       preload: PRELOAD_PATH,
       contextIsolation: true,
       nodeIntegration: false,
@@ -184,17 +187,43 @@ function createWindow(port) {
   });
 
   const win = mainWindow;
+  const createdAt = performance.now();
   function ensureStartupVisibility() {
     if (win.isDestroyed() || win.isMinimized() || win.isVisible()) return;
     win.show();
   }
   // A launcher may start the process hidden. Check once even if first paint never arrives.
   const revealTimer = setTimeout(ensureStartupVisibility, 1800);
-  win.once('closed', () => clearTimeout(revealTimer));
+  // Bound the exception even if navigation fails or ready-to-show never fires.
+  let throttleTimer;
+  function restoreThrottling() {
+    if (!throttleTimer) return;
+    clearTimeout(throttleTimer);
+    throttleTimer = undefined;
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+      win.webContents.setBackgroundThrottling(true);
+    }
+  }
+  if (process.platform === 'win32') {
+    throttleTimer = setTimeout(() => {
+      restoreThrottling();
+      logger?.warn('window', '等待首帧超时，已恢复后台节流');
+    }, 8000);
+  }
+  win.once('closed', () => {
+    clearTimeout(revealTimer);
+    clearTimeout(throttleTimer);
+  });
   win.once('ready-to-show', () => {
+    restoreThrottling();
     ensureStartupVisibility();
     emitWindowState();
-    logger?.info('window', '主窗口首帧就绪', { visible: win.isVisible() });
+    logger?.info('window', '主窗口首帧就绪', {
+      elapsedMs: Math.round(performance.now() - createdAt),
+      visible: win.isVisible(),
+      focused: win.isFocused(),
+      backgroundThrottling: win.webContents.getBackgroundThrottling(),
+    });
   });
 
   mainWindow.on('close', (event) => {

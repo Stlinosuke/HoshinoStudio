@@ -52,7 +52,7 @@ HoshinoStudio/
 ├── scripts/audit-package.mjs # ASAR、原生依赖与发行完整性审计
 ├── scripts/package-portable.mjs # 7-Zip 封装及逐项哈希比对
 ├── scripts/release.mjs      # 按版本归档 Setup、ZIP 与校验清单
-├── scripts/verify-portable.ps1 # Windows Shell 普通启动计时
+├── scripts/verify-portable.ps1 # Windows Shell 普通与遮挡启动验收
 ├── tests/package.test.mjs   # 路径、ZIP 完整性与校验清单回归
 ├── electron/
 │   ├── main.mjs            # Electron 主进程（Windows 单层一体标题栏 / 路径分流 / 运行环境体检 / 置顶固定 / 多工作区配置 / 多语原生右键菜单 / IPC）
@@ -125,9 +125,11 @@ HoshinoStudio/
 - 正式发行目录为 dist/release/版本号/，保留单层 HoshinoStudio/ ZIP 根目录，SHA256SUMS.txt 包含两项。分发前在同一轮构建上运行 npm run audit:package。
 - 本地保留 dist/win-unpacked 供审计比对，旧版产物和对应校验清单放入 dist/archive/版本号/。清理构建副本前先核对哈希。build/icon.ico 是打包输入，需纳入版本管理。
 - 关闭已有实例后运行 npm run verify:portable，记录三次普通启动的窗口可见与客户区首次绘制时间。该专项验收从发行 ZIP 解压，使用 Windows Shell 和默认配置，不附加调试器或强制显示，不进行文章操作。其他功能回归继续使用临时博客与隔离配置。
+- 遮挡回归时将不透明窗口最大化，运行 `powershell.exe -NoProfile -File scripts/verify-portable.ps1 -Covered -Runs 3`。每次启动使用独立临时配置，测试窗口置底。检查前台句柄与九点遮挡、客户区绘制、节流恢复和五秒响应。若窗口露出需重测，不能把激活后的绘制计入遮挡结果。
 
 ## 7. 启动路由、引导与启动台
 
+- Windows 下 `electron/main.mjs` 在创建主窗口时暂时关闭后台节流，避免窗口被其他应用遮挡时 Chromium 推迟首帧。收到 `ready-to-show` 后立即恢复节流，若事件缺失则在 8 秒后恢复。1.8 秒的窗口可见性检查与节流恢复独立。调试日志的首帧耗时从窗口创建后开始计时，与从启动进程开始计时的 Windows 客户区采样不同。
 - `core/workspace.mjs` 的 `startupState` 分离工作区记录与本次激活状态。已有有效工作区且无引导标记的旧配置跳过演示和气泡。保留失效记录，关闭自动重开或上次目录失效时不替用户选择其他博客。
 - `electron/main.mjs` 通过主帧 IPC 持久化 `onboardingCompleted`、`coachmarksCompleted`。目录体检仅接收原生选择器结果、直接候选或已登记路径。只对选择器根目录探测一层，进入前复核。沿用文章目录兼容判断，支持常见 Astro 配置扩展名。Astro 依赖状态只检查本地 CLI 文件，不能代替真实预览验证。
 - `renderer/index.html` 声明 Shadow DOM，`renderer/onboarding.css` 隔离演示样式，`renderer/onboarding.js` 管理七页演示、启动台、气泡和安装指引。使用 `renderer/i18n.js` 的 `intro.*` 三语词条。窗口事件在启动时绑定，CodeMirror、发布模块和文章数据由 `renderer/app.js` 的 `enterWorkbench` 延迟初始化。重看时保留原工作台，跳过即返回。
