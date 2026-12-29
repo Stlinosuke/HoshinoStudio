@@ -101,6 +101,7 @@ HoshinoStudio/
 - `/api/git/status` 的 `available` 区分仓库不可用和无改动。`ahead` 只在可以读取上游跟踪分支时显示。部署结果需要平台提供，不能从提交或推送推断。
 
 - 版本页文件勾选只保存在渲染层。提交时传入当前分支与路径列表，服务端校验后以字面路径提交所选文件的磁盘内容。未选择的暂存文件保留。草稿合并仅限干净的 main 或 master 分支。
+- 草稿合并由 `core/git.mjs` 的 `mergeDraft` 校验干净主分支和候选草稿。合并遇到冲突时先收集冲突文件并尝试中止合并，`server/bridge.mjs` 返回 HTTP 409 和 `MERGE_CONFLICT`。`renderer/app.js` 展示三语弹窗，可取消或按 `-X theirs`（草稿优先）、`-X ours`（主分支优先）重试。策略只处理冲突部分，仍需保留非冲突改动。
 - 日常角标走 `/api/git/status?brief=1`。版本与部署页的只读 Git 路由（状态快照、历史、分支、提交详情、Diff、部署配置）使用 `core/git.mjs` 的异步并发函数（`status --porcelain=v2` + `for-each-ref` + 非阻塞 `execFile`），写操作维持原有同步串行校验。前端以工作区级快照缓存与空闲预热实现首帧秒开，HEAD 变化或执行变更操作后失效细节缓存。历史按工作区与范围刷新，最多返回 100 条。运行 `node --test` 使用临时仓库和本地裸仓库回归。
 
 ## 5. 界面材质与持久化

@@ -6,6 +6,7 @@ All notable changes to **HoshinoStudio Desktop** will be documented in this file
 ## [Unreleased]
 
 ### Fixed
+- [by Gemini] 草稿合并发生冲突时显示涉及的文件，可选择草稿优先、主分支优先或暂不合并。支持简中、繁中和英文。
 - [by GPT] 修复 Windows 下启动窗口被其他应用遮挡时，首屏可能一直空白，直到切到前台才显示的问题。首帧就绪后恢复后台节流。
 
 ## [2.1.0-beta.2] - 2026-12-29 [by GPT]
