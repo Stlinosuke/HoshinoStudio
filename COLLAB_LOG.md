@@ -13,6 +13,19 @@
 
 ## 协作记录（按时间倒序）
 
+### 2026-12-29 | v2.1.0（正式版）| Gemini（Antigravity）
+
+- 关联提交: `065373e`（正式标签 `v2.1.0`，已推送 `origin/main` 与 `v2.1.0`；本地 `alpha.*`/`beta.*` 标签不推送）。整合 `alpha.1` → `beta.3` 全部能力（含 `f67cd37` AI 超时/停止与 `de4ecd4` `beta.3`）。
+- 验证与打包：
+  - `npm run check`（22 个文件语法检查 + 4 项 `tests/i18n.test.mjs`）0 errors；
+  - `npm test` **45/45** 全部通过；
+  - `npm run dist` 生成 `dist/release/2.1.0/`（使用本地临时 `ELECTRON_BUILDER_CACHE` 排除 `winCodeSign` 中 macOS 符号链接目录）：
+    - `HoshinoStudio-Setup-2.1.0-x64.exe`（`ba36b4b8eb40096dde80d594007610a05aab1e042b3c827ad0ffb4543c7e9941`）
+    - `HoshinoStudio-Portable-2.1.0-x64.zip`（`1d350cef71e612cc6197a4744b6460d3b137f0dab317dd14e0264611f18535c5`）
+  - `npm run audit:package` 通过（`1020` ASAR 项、`127` 磁盘项、`128` ZIP 项及 `SHA256SUMS.txt` 校验）；
+  - `npm run verify:portable` 三次默认 Windows Shell 启动通过：窗口可见 `1145 / 360 / 335 ms`，首屏绘制 `7788 / 7012 / 6900 ms`，均持续响应 5 秒并正常关闭。
+- 交接建议：`v2.1.0` 正式版已收口推送；后续维护版按用户提供的 2.1.x 规划路线推进（未签名安装包，可在 GitHub Release 手动上传 `dist/release/2.1.0/` 产物）。
+
 ### 2026-12-29 | v2.1.0-beta.3 | Gemini（Antigravity）
 
 - 关联提交: `de4ecd4`（本地标签 `v2.1.0-beta.3`，前置 AI 超时修复独立提交 `f67cd37`）。已打本地标签，未推送。
