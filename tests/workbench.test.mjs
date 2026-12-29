@@ -37,6 +37,7 @@ function repo(t) {
 
 test('only validated settings cross the preference boundary', () => {
   const prefs = preferences({ accent: '#abcdef', recent: ['#abcdef', 'red'], fonts:[1, 'x'],
+    installRegistry: 'npmmirror', previewJump: false,
     fontMap: { globalEn: "'Google Sans', 'Segoe UI'", globalZh: "'MiSans'", edEn: 'bad\\url:http://x', extra: 'nope' },
     key:'secret', dir:'local', autosave:5, quality:300, author:'tester', model:'https://example.org' });
   assert.equal(prefs.accent, '#abcdef');
@@ -47,6 +48,11 @@ test('only validated settings cross the preference boundary', () => {
   assert.equal(prefs.author, 'tester');
   assert.equal(prefs.autosave, 0);
   assert.equal(prefs.quality, 85);
+  assert.equal(prefs.installRegistry, 'npmmirror');
+  assert.equal(prefs.previewJump, false);
+  const fallback = preferences({ installRegistry: 'evil', previewJump: 'yes' });
+  assert.equal(fallback.installRegistry, 'official');
+  assert.equal(fallback.previewJump, true);
   assert.ok(!('key' in prefs) && !('dir' in prefs));
 });
 

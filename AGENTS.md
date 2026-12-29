@@ -63,6 +63,7 @@ HoshinoStudio/
 ├── core/                   # 动态多工作区引擎、应用路径与系统环境
 │   ├── app-paths.mjs       # 应用配置、密钥、日志与壁纸路径
 │   ├── runtime.mjs         # 系统工具路径解析与版本探测
+│   ├── deps.mjs            # 包管理器锁文件识别、单次镜像参数拼装、进程树终止、端口探测与预览故障分类
 │   ├── workspace.mjs       # 工作区路径校验、管理器 .env.local 读取、Typora 启动
 │   ├── posts.mjs           # 文章读写 / Front-matter / 字数统计
 │   ├── images.mjs          # sharp 自动压 WebP / 图片引用扫描
@@ -73,6 +74,7 @@ HoshinoStudio/
 │   └── bridge.mjs          # 内嵌于主进程的 127.0.0.1 本地 HTTP 桥（零外部端口暴露，随机空闲端口）
 ├── tests/app-paths.test.mjs # 路径隔离及日志故障测试
 ├── tests/runtime.test.mjs   # 工具解析、版本、超时与缓存
+├── tests/deps.test.mjs      # 包管理器识别、镜像隔离、预览诊断规则与进程树终止测试
 ├── tests/i18n.test.mjs     # 三语字典对齐、HTML/JS 键名与防硬编码中文静态检查
 ├── tests/workbench.test.mjs # 偏好、文章与媒体、分支合并与本地仓库发布回归
 ├── tests/preview.test.mjs  # 预览源码区间、移动与语法保护回归
@@ -90,8 +92,9 @@ HoshinoStudio/
 
 ## 4. 写作与工作区的数据流
 
-- `app.js` 以 ES 模块加载 `preview.js`。Marked 解析时记录媒体和段落的源码区间，拖放仅更新编辑器缓冲区，保存仍走 `saveCurrent`。公式弹窗的 KaTeX 预览独立于正文，应用时检查文章与源码是否变化。AI 页只读渲染。
-- 修改预览解析时执行 `node --test tests/preview.test.mjs`，覆盖重复内容、代码示例、相邻图片和引用链接。
+- `app.js` 以 ES 模块加载 `preview.js`。Marked 解析时记录媒体、段落及常见块级元素（标题、列表项、引用、代码块、表格）的源码区间与行号（`data-source-line`/`start`/`end`），拖放仅更新编辑器缓冲区，保存仍走 `saveCurrent`。双击普通块（受 `prefs.previewJump` 控制）或预览区原生右键菜单「定位到源码」（常驻可用，主进程 IPC `jump-source`）可定位至左侧编辑器对应行并高亮闪动；双击公式仍优先打开 KaTeX 弹窗。公式弹窗的 KaTeX 预览独立于正文，应用时检查文章与源码是否变化。AI 页只读渲染。
+- 修改预览解析时执行 `node --test tests/preview.test.mjs`，覆盖重复内容、代码示例、相邻图片、引用链接与扩展块级元素源码行号。
+- 受控依赖安装与预览诊断通过 `core/deps.mjs` + `server/bridge.mjs`（`/api/deps/*` 与 `/api/preview/diagnose`、`POST /api/preview/start`）实现：严禁隐式安装、严禁修改全局 `~/.npmrc` 或项目 `.npmrc`；Windows 下中止安装或清理预览进程统一使用 `taskkill /PID /T /F` 进程树终止；安装日志与诊断日志统一经 `core/logger.mjs` `sanitizeText()` 脱敏。
 
 - `window:setListWidth` 仅接受主帧提交的 200–420 整数，宽度由桌面配置跨启动保存。窄窗沿用抽屉。
 - 文章打开、定位与选择应用由主进程检查当前工作区文章目录、真实路径和文件类型。另允许打开已登记的工作区目录、管理器密钥目录及对应配置文件、调试日志目录（`debug/logs`）。

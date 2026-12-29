@@ -340,6 +340,7 @@ const MAIN_I18N = {
     pickImg: '选择自定义背景图片',
     imgTooLarge: '图片不能超过 20MB',
     ai: 'AI 写作助手', polish: '润色选中文本', expand: '扩写选中文本', shorten: '精简选中文本', ask: '在 AI 对话中提问',
+    jumpSource: '定位到源码',
     inline: '行内排版', bold: '加粗', italic: '斜体', underline: '下划线', strike: '删除线', code: '行内代码', mark: '高亮标记', heimu: '剧透遮罩',
     insert: '插入组件', note: '提示框', quot: '引用块', linkCard: '外链卡片', fold: '折叠块', compare: '双栏对比', okr: '进度卡片', gameCard: '评分卡片',
     timeline: '时间轴', tabs: '标签页', gallery: '画廊',
@@ -350,6 +351,7 @@ const MAIN_I18N = {
     pickImg: '選擇自訂背景圖片',
     imgTooLarge: '圖片不能超過 20MB',
     ai: 'AI 寫作助手', polish: '潤飾選取文字', expand: '擴寫選取文字', shorten: '精簡選取文字', ask: '在 AI 對話中提問',
+    jumpSource: '定位到原始碼',
     inline: '行內排版', bold: '粗體', italic: '斜體', underline: '底線', strike: '刪除線', code: '行內程式碼', mark: '螢光標記', heimu: '劇透遮罩',
     insert: '插入元件', note: '提示框', quot: '引用區塊', linkCard: '外連卡片', fold: '摺疊區塊', compare: '雙欄對比', okr: '進度卡片', gameCard: '評分卡片',
     timeline: '時間軸', tabs: '分頁籤', gallery: '畫廊',
@@ -360,6 +362,7 @@ const MAIN_I18N = {
     pickImg: 'Select Custom Background Image',
     imgTooLarge: 'Image must be 20MB or smaller',
     ai: 'AI Writing Assistant', polish: 'Polish selection', expand: 'Expand selection', shorten: 'Shorten selection', ask: 'Ask in AI Chat',
+    jumpSource: 'Jump to Source',
     inline: 'Inline Formatting', bold: 'Bold', italic: 'Italic', underline: 'Underline', strike: 'Strikethrough', code: 'Inline Code', mark: 'Highlight', heimu: 'Spoiler Mask',
     insert: 'Insert Component', note: 'Callout', quot: 'Pull Quote', linkCard: 'Link Card', fold: 'Collapsible', compare: 'Compare Cards', okr: 'Progress Card', gameCard: 'Rating Card',
     timeline: 'Timeline', tabs: 'Tabs', gallery: 'Gallery',
@@ -474,9 +477,25 @@ ipcMain.handle('shell:openPath', async (event, target) => {
   return !(await shell.openPath(target));
 });
 
+function validWorkspaceRevealTarget(event, target) {
+  const dir = workspaceManager.getActiveDir();
+  if (!dir || event.senderFrame !== mainWindow?.webContents.mainFrame || typeof target !== 'string') return false;
+  if (validArticle(event, target)) return true;
+  try {
+    const root = fs.realpathSync(dir);
+    const candidate = path.isAbsolute(target) ? target : path.join(dir, target);
+    const file = fs.realpathSync(candidate);
+    const relative = path.relative(root, file).replace(/\\/g, '/');
+    if (relative.startsWith('..') || path.isAbsolute(relative)) return false;
+    return /^(?:astro\.config\.(?:mjs|js|ts|mts|cjs|cts)|package\.json)$/i.test(relative) && fs.statSync(file).isFile();
+  } catch { return false; }
+}
+
 ipcMain.handle('shell:showInFolder', (event, target) => {
-  if (!validArticle(event, target)) return false;
-  shell.showItemInFolder(target);
+  if (!validWorkspaceRevealTarget(event, target)) return false;
+  const dir = workspaceManager.getActiveDir();
+  const resolved = path.isAbsolute(target) ? target : path.join(dir, target);
+  shell.showItemInFolder(resolved);
   return true;
 });
 
@@ -498,11 +517,17 @@ ipcMain.handle('shell:openWithSystem', async (event, targetPath) => {
 
 // 3. 系统原生右键菜单（按当前语言动态本地化）
 ipcMain.on('context-menu:show', (event, payload = {}) => {
-  const { hasSelection = false, source = 'editor', lang = '' } = payload;
+  const { hasSelection = false, source = 'editor', lang = '', canJumpToSource = false } = payload;
   const tr = mainText(lang);
   const send = (action, arg) => event.sender.send('context-menu:action', { action, arg, source });
 
   const template = [
+    ...(source === 'preview' && canJumpToSource
+      ? [
+          { label: tr.jumpSource, click: () => send('jump-source') },
+          { type: 'separator' },
+        ]
+      : []),
     ...(hasSelection
       ? [
           {

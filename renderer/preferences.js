@@ -5,7 +5,8 @@ const SAFE_FONT_VAL = /^[\p{L}\p{M}\p{N} ._&+(),'"-]{0,160}$/u;
 const options = {
   draft: true, updated: true, author: '', category: '', autosave: [0, 3, 10, 30],
   webp: true, quality: 85, naming: ['original', 'date', 'article'],
-  build: true, detail: false, reopen: true, accent: '#3b82f6', recent: [], fonts: [], fontMap: {},
+  build: true, detail: false, reopen: true, previewJump: true, installRegistry: ['official', 'npmmirror'],
+  accent: '#3b82f6', recent: [], fonts: [], fontMap: {},
   theme: ['light', 'dark'], style: ['soft', 'tinted', 'vivid', 'monochrome'],
   black: false, scale: 100, lang: ['zh-CN', 'zh-TW', 'en'], model: '',
 };

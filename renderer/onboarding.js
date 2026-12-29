@@ -96,7 +96,7 @@ const SLIDE_GLOW = [
   ["50%", "22%"], ["22%", "20%"], ["78%", "24%"], ["48%", "18%"], ["68%", "30%"], ["28%", "28%"], ["50%", "26%"]
 ];
 
-export function createOnboarding({ startup, api, enter, appearance, view, canLeave }) {
+export function createOnboarding({ startup, api, enter, appearance, view, canLeave, openInstallDeps }) {
   const desktop = window.hoshinoDesktop;
   const host = document.getElementById('intro-host');
   const root = host.shadowRoot;
@@ -494,7 +494,13 @@ export function createOnboarding({ startup, api, enter, appearance, view, canLea
   on('#replay-oobe-btn', tour);
   document.getElementById('intro-replay').onclick = tour;
   on('#launcher-guide-btn', () => modal('guide-modal'));
-  on('#wb-banner-fix', () => modal('guide-modal'));
+  on('#wb-banner-fix', () => {
+    if (mode === 'main' && tools?.node?.status === 'ok' && !selected?.astro && openInstallDeps) {
+      openInstallDeps({ afterSuccess: 'preview' });
+    } else {
+      modal('guide-modal');
+    }
+  });
   on('#wb-banner-close', () => {
     warningDismissed = true;
     $('#wb-dep-banner').hidden = true;
@@ -567,6 +573,8 @@ export function createOnboarding({ startup, api, enter, appearance, view, canLea
         if (mode === 'main') step(1);
       }
     },
+    openGuide() { modal('guide-modal'); },
+    recheck(force = true) { return check(force); },
     async previewReady() {
       const pending = check(tools?.node?.status !== 'ok');
       const token = checking;

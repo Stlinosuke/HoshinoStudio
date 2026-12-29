@@ -73,3 +73,55 @@ test('移出行内公式时清理强调标记边界空白以保留加粗语法',
   assert.equal(openMoved, '$\\frac{1}{n}$ 开头\n\n**从原式中提出一个**。');
   assert.match(render(openMoved).html, /<strong>从原式中提出一个<\/strong>/);
 });
+
+test('扩展块级元素携带准确源码行号且非交互模式零污染', () => {
+  const src = [
+    '# 主标题',            // line 1
+    '',
+    '第一段文字',           // line 3
+    '',
+    '- 列表项一',           // line 5
+    '- 列表项二',           // line 6
+    '',
+    '> 引用内容',           // line 8
+    '',
+    '```md',               // line 10
+    '## 假标题',
+    '```',
+    '',
+    '| 列A | 列B |',       // line 14
+    '| --- | --- |',
+    '| 1 | 2 |',
+    '',
+    '第一段文字',           // line 18 (duplicate paragraph)
+    '',
+    '![图](/a.png)',       // line 20
+    '',
+    '$$',                  // line 22
+    'E = mc^2',
+    '$$',
+  ].join('\n');
+
+  const { html, blocks } = render(src);
+  assert.equal(blocks[0].line, 1);
+  assert.equal(blocks[1].line, 3);
+  assert.equal(blocks[2].line, 5);
+  assert.equal(blocks[3].line, 8);
+  assert.equal(blocks[4].line, 10);
+  assert.equal(blocks[5].line, 14);
+  assert.equal(blocks[6].line, 18);
+  assert.equal(blocks[7].line, 20);
+  assert.equal(blocks[8].line, 22);
+
+  assert.match(html, /<h1[^>]*data-source-line="1"/);
+  assert.match(html, /<li[^>]*data-source-line="5"/);
+  assert.match(html, /<li[^>]*data-source-line="6"/);
+  assert.match(html, /<blockquote[^>]*data-source-line="8"/);
+  assert.match(html, /<pre[^>]*data-source-line="10"/);
+  assert.match(html, /<table[^>]*data-source-line="14"/);
+  assert.match(html, /<p[^>]*data-source-line="18"[^>]*>第一段文字<\/p>/);
+  assert.match(html, /<span[^>]*data-source-line="22"/);
+
+  const staticHtml = render(src, false).html;
+  assert.doesNotMatch(staticHtml, /data-source-line|data-pv-block|draggable/);
+});

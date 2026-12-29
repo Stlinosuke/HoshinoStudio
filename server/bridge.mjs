@@ -1,4 +1,15 @@
-import { resolveExecutable, toolEnv } from '../core/runtime.mjs';
+import { checkRuntime, resolveExecutable, toolEnv } from '../core/runtime.mjs';
+import {
+  buildInstallCommand,
+  detectPackageManager,
+  diagnosePreviewFailure,
+  findAvailablePort,
+  isPortFree,
+  killProcessTree,
+  resolvePackageManager,
+} from '../core/deps.mjs';
+import { sanitizeText } from '../core/logger.mjs';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -191,33 +202,112 @@ export function startBridgeServer({
 }) {
   let previewProc = null;
   let previewWorkspace = '';
+  let previewPort = 4321;
+  let lastPreviewDiagnosis = null;
+  let installJob = null;
   const { dataDir: resolvedAppEnvDir, customBackgroundPath: customBgPath, envPath: envLocalPath } = paths;
+
+  function readWorkspacePackageJson(ws) {
+    try {
+      const fp = path.join(ws, 'package.json');
+      if (!fs.existsSync(fp)) return null;
+      return JSON.parse(fs.readFileSync(fp, 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  async function buildPreviewDiagnosis({ ws, port = 4321, portInUse = false, exitCode = null, output = '' }) {
+    const { astroBin } = getWorkspacePaths(ws);
+    const runtimeResult = await checkRuntime(false).catch(() => null);
+    const hasNodeModules = fs.existsSync(path.join(ws, 'node_modules'));
+    const hasAstroBin = fs.existsSync(astroBin);
+    const packageJson = readWorkspacePackageJson(ws);
+    return diagnosePreviewFailure({
+      workspaceDir: ws,
+      runtime: runtimeResult?.tools || null,
+      hasNodeModules,
+      hasAstroBin,
+      portInUse,
+      port,
+      exitCode,
+      output,
+      packageJson,
+    });
+  }
+
+  function sendSseEvent(client, event, data) {
+    try {
+      client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    } catch {}
+  }
+
+  function publicInstallJob(job) {
+    if (!job) return null;
+    return {
+      id: job.id,
+      workspaceDir: job.workspaceDir,
+      manager: job.manager,
+      registry: job.registry,
+      command: job.command,
+      status: job.status,
+      stage: job.stage,
+      exitCode: job.exitCode,
+      hasAstro: job.hasAstro,
+    };
+  }
+
+  function broadcastInstall(job, event, data) {
+    for (const client of job.clients) sendSseEvent(client, event, data);
+  }
+
+  function pushInstallLog(job, chunk) {
+    const lines = sanitizeText(String(chunk ?? '')).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    for (const raw of lines) {
+      const line = raw.trimEnd();
+      if (!line) continue;
+      job.logs.push(line);
+      if (job.logs.length > 400) job.logs.splice(0, job.logs.length - 400);
+      broadcastInstall(job, 'log', { line });
+      logger?.info('deps', line);
+    }
+  }
+
+  async function stopInstallJob() {
+    if (!installJob || installJob.status !== 'running') return false;
+    const job = installJob;
+    job.stopping = true;
+    job.stage = 'stopping';
+    broadcastInstall(job, 'state', publicInstallJob(job));
+    await killProcessTree(job.child);
+    return true;
+  }
 
   async function waitForPreviewReady(proc, url, timeoutMs = 20000) {
     let exited = false;
     let exitCode = null;
     let logs = '';
-    const onData = (chunk) => { logs = (logs + chunk.toString('utf8')).slice(-2000); };
+    const onData = (chunk) => { logs = (logs + chunk.toString('utf8')).slice(-6000); };
     proc.stdout?.on('data', onData);
     proc.stderr?.on('data', onData);
-    proc.once('error', err => { exited = true; logs = err.message; });
+    proc.once('error', err => { exited = true; logs = `${logs}\n${err.message}`; });
     proc.once('exit', (code) => { exited = true; exitCode = code; });
 
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       if (exited) {
-        throw new Error(`预览服务启动失败 (退出码 ${exitCode})：\n${logs.trim() || '无日志输出'}`);
+        return { ready: false, exitCode, timedOut: false, output: logs.trim() };
       }
       try {
         const ctrl = new AbortController();
         const t = setTimeout(() => ctrl.abort(), 800);
         const r = await fetch(url, { signal: ctrl.signal });
         clearTimeout(t);
-        if (r.status >= 200 && r.status < 500) return true;
+        if (r.status >= 200 && r.status < 500) return { ready: true, exitCode: null, timedOut: false, output: logs.trim() };
       } catch {}
       await new Promise((r) => setTimeout(r, 350));
     }
-    throw new Error(`预览服务启动超时（>${Math.round(timeoutMs / 1000)}s），请检查工作区 Astro 配置：\n${logs.trim()}`);
+    return { ready: false, exitCode: null, timedOut: true, output: logs.trim() };
   }
 
   const server = http.createServer(async (req, res) => {
@@ -560,47 +650,230 @@ export function startBridgeServer({
       if (method === 'POST' && pathname === '/api/deploy/github-workflow') return sendJson(res, 200, toggleGithubWorkflow(ws, Boolean((await readJsonBody(req)).enable)));
       if (method === 'POST' && pathname === '/api/deploy/vercel-config') return sendJson(res, 200, toggleVercelConfig(ws, Boolean((await readJsonBody(req)).enable)));
 
-      if (method === 'POST' && pathname === '/api/preview/start') {
+      // 6.5 受控依赖安装 API
+      if (method === 'GET' && pathname === '/api/deps/info') {
+        const detected = detectPackageManager(ws);
+        const available = {
+          npm: resolvePackageManager('npm').available,
+          pnpm: resolvePackageManager('pnpm').available,
+          yarn: resolvePackageManager('yarn').available,
+        };
         const { astroBin } = getWorkspacePaths(ws);
-        if (!fs.existsSync(astroBin)) return sendJson(res, 400, { error: '当前工作区未安装 Astro（请先在该目录运行 npm install）' });
-        const targetUrl = 'http://127.0.0.1:4321/';
+        return sendJson(res, 200, {
+          workspaceDir: ws,
+          workspaceName: workspaceManager?.getActiveName() || path.basename(ws),
+          detected,
+          available,
+          hasNode: Boolean(resolveExecutable('node')),
+          hasAstro: fs.existsSync(astroBin),
+          hasNodeModules: fs.existsSync(path.join(ws, 'node_modules')),
+          activeJob: publicInstallJob(installJob),
+        });
+      }
+      if (method === 'POST' && pathname === '/api/deps/install') {
+        if (installJob && installJob.status === 'running') {
+          return sendJson(res, 409, { error: 'INSTALL_IN_PROGRESS' });
+        }
+        const b = await readJsonBody(req);
+        const detected = detectPackageManager(ws);
+        const manager = ['npm', 'pnpm', 'yarn'].includes(b.manager) ? b.manager : detected.manager;
+        const registry = b.registry === 'npmmirror' ? 'npmmirror' : 'official';
+        const resolved = resolvePackageManager(manager);
+        if (!resolved.available) {
+          return sendJson(res, 400, { error: 'MANAGER_MISSING', manager });
+        }
+        const cmd = buildInstallCommand({ manager, registry, resolved });
+        const job = {
+          id: crypto.randomBytes(6).toString('hex'),
+          workspaceDir: ws,
+          manager,
+          registry,
+          command: cmd.displayCommand,
+          status: 'running',
+          stage: 'installing',
+          exitCode: null,
+          hasAstro: false,
+          stopping: false,
+          logs: [],
+          clients: new Set(),
+          child: null,
+        };
+        installJob = job;
+        logger?.info('deps', `start install workspace=${ws} command=${cmd.displayCommand}`);
+        const child = spawn(cmd.file, cmd.args, {
+          cwd: ws,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
+          env: { ...toolEnv(), ...cmd.envPatch },
+        });
+        job.child = child;
+        child.stdout?.on('data', chunk => pushInstallLog(job, chunk));
+        child.stderr?.on('data', chunk => pushInstallLog(job, chunk));
+        child.once('error', err => {
+          pushInstallLog(job, err.message);
+          job.status = job.stopping ? 'stopped' : 'failed';
+          job.stage = job.status;
+          job.exitCode = -1;
+          broadcastInstall(job, 'done', publicInstallJob(job));
+          for (const client of job.clients) { try { client.end(); } catch {} }
+          job.clients.clear();
+        });
+        child.once('close', async (code) => {
+          job.exitCode = code;
+          if (job.stopping) {
+            job.status = 'stopped';
+            job.stage = 'stopped';
+          } else {
+            job.stage = 'verifying';
+            broadcastInstall(job, 'state', publicInstallJob(job));
+            const { astroBin } = getWorkspacePaths(ws);
+            job.hasAstro = fs.existsSync(astroBin);
+            await checkRuntime(true).catch(() => null);
+            job.status = code === 0 ? 'done' : 'failed';
+            job.stage = job.status;
+            if (job.status === 'done' && job.hasAstro) lastPreviewDiagnosis = null;
+          }
+          broadcastInstall(job, 'done', publicInstallJob(job));
+          for (const client of job.clients) { try { client.end(); } catch {} }
+          job.clients.clear();
+        });
+        return sendJson(res, 200, publicInstallJob(job));
+      }
+      if (method === 'GET' && pathname === '/api/deps/install/stream') {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        });
+        if (!installJob) {
+          sendSseEvent(res, 'done', { status: 'idle' });
+          res.end();
+          return;
+        }
+        const job = installJob;
+        sendSseEvent(res, 'state', publicInstallJob(job));
+        for (const line of job.logs) sendSseEvent(res, 'log', { line });
+        if (job.status !== 'running') {
+          sendSseEvent(res, 'done', publicInstallJob(job));
+          res.end();
+          return;
+        }
+        job.clients.add(res);
+        res.once('close', () => { job.clients.delete(res); });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/deps/install/stop') {
+        const stopped = await stopInstallJob();
+        return sendJson(res, 200, { stopped });
+      }
+
+      if (method === 'POST' && pathname === '/api/preview/diagnose') {
+        const { astroBin } = getWorkspacePaths(ws);
+        const hasNodeModules = fs.existsSync(path.join(ws, 'node_modules'));
+        const hasAstro = fs.existsSync(astroBin);
+        let diagnosis = null;
+        const staticDiag = await buildPreviewDiagnosis({ ws, port: previewPort, portInUse: false, output: '' });
+        if (['MISSING_RUNTIME', 'NODE_VERSION_LOW', 'MISSING_DEPS'].includes(staticDiag.code)) {
+          diagnosis = staticDiag;
+        } else if (lastPreviewDiagnosis && lastPreviewDiagnosis.workspaceDir === ws) {
+          diagnosis = lastPreviewDiagnosis.diagnosis;
+        } else {
+          const ownRunning = previewProc && !previewProc.killed && previewWorkspace === ws;
+          if (!ownRunning && !(await isPortFree(4321))) {
+            diagnosis = await buildPreviewDiagnosis({
+              ws,
+              port: 4321,
+              portInUse: true,
+              output: 'Port 4321 is already in use (EADDRINUSE)',
+            });
+          }
+        }
+        return sendJson(res, 200, { ok: !diagnosis, diagnosis, port: previewPort, hasAstro, hasNodeModules });
+      }
+
+      if (method === 'POST' && pathname === '/api/preview/start') {
+        let body = {};
+        try { body = await readJsonBody(req); } catch {}
+        const autoPort = Boolean(body?.autoPort);
+        const { astroBin } = getWorkspacePaths(ws);
+
+        const preDiag = await buildPreviewDiagnosis({ ws, port: 4321, portInUse: false, output: '' });
+        if (['MISSING_RUNTIME', 'NODE_VERSION_LOW', 'MISSING_DEPS'].includes(preDiag.code)) {
+          lastPreviewDiagnosis = { workspaceDir: ws, diagnosis: preDiag };
+          return sendJson(res, 400, { ok: false, error: 'PREVIEW_FAILED', diagnosis: preDiag });
+        }
+
         if (previewProc && !previewProc.killed && previewWorkspace !== ws) {
-          try { previewProc.kill(); } catch {}
+          await killProcessTree(previewProc);
           previewProc = null;
         }
         let alreadyUp = false;
-        if (previewProc && !previewProc.killed) {
+        if (previewProc && !previewProc.killed && previewWorkspace === ws) {
           try {
-            const r = await fetch(targetUrl);
+            const r = await fetch(`http://127.0.0.1:${previewPort}/`);
             if (r.status >= 200 && r.status < 500) alreadyUp = true;
           } catch {}
         }
-        if (!alreadyUp) {
-          if (previewProc && !previewProc.killed) {
-            try { previewProc.kill(); } catch {}
-          }
-          previewWorkspace = ws;
-          const node = resolveExecutable('node');
-          if (!node) return sendJson(res, 400, { error: 'NODE_MISSING' });
-          const child = previewProc = spawn(node, [astroBin, 'dev', '--port', '4321', '--host', '127.0.0.1'], {
-            cwd: ws,
-            stdio: ['ignore', 'pipe', 'pipe'],
-            windowsHide: true,
-            env: { ...toolEnv(), ASTRO_TELEMETRY_DISABLED: '1' },
-          });
-          previewProc.stdout?.on('data', (chunk) => logger?.info('preview', chunk.toString('utf8').trim()));
-          previewProc.stderr?.on('data', (chunk) => logger?.warn('preview', chunk.toString('utf8').trim()));
-          child.once('error', err => {
-            logger?.error('preview', err.message);
-            if (child === previewProc) previewProc = null;
-          });
-          child.on('exit', (code) => {
-            logger?.info('preview', `预览服务已退出 (code=${code})`);
-            if (child === previewProc) previewProc = null;
-          });
-          await waitForPreviewReady(child, targetUrl, 20000);
+        if (alreadyUp) {
+          lastPreviewDiagnosis = null;
+          return sendJson(res, 200, { url: `http://localhost:${previewPort}`, port: previewPort, ready: true });
         }
-        return sendJson(res, 200, { url: 'http://localhost:4321', ready: true });
+
+        if (previewProc && !previewProc.killed) {
+          await killProcessTree(previewProc);
+          previewProc = null;
+        }
+
+        let targetPort = 4321;
+        if (!(await isPortFree(targetPort))) {
+          if (!autoPort) {
+            const diagnosis = await buildPreviewDiagnosis({
+              ws,
+              port: targetPort,
+              portInUse: true,
+              output: `Port ${targetPort} is already in use (EADDRINUSE)`,
+            });
+            lastPreviewDiagnosis = { workspaceDir: ws, diagnosis };
+            return sendJson(res, 409, { ok: false, error: 'PREVIEW_FAILED', diagnosis });
+          }
+          targetPort = await findAvailablePort(4322);
+        }
+
+        const targetUrl = `http://127.0.0.1:${targetPort}/`;
+        previewWorkspace = ws;
+        previewPort = targetPort;
+        const node = resolveExecutable('node');
+        const child = previewProc = spawn(node, [astroBin, 'dev', '--port', String(targetPort), '--host', '127.0.0.1'], {
+          cwd: ws,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
+          env: { ...toolEnv(), ASTRO_TELEMETRY_DISABLED: '1' },
+        });
+        previewProc.stdout?.on('data', (chunk) => logger?.info('preview', sanitizeText(chunk.toString('utf8').trim())));
+        previewProc.stderr?.on('data', (chunk) => logger?.warn('preview', sanitizeText(chunk.toString('utf8').trim())));
+        child.once('error', err => {
+          logger?.error('preview', sanitizeText(err.message));
+          if (child === previewProc) previewProc = null;
+        });
+        child.on('exit', (code) => {
+          logger?.info('preview', `预览服务已退出 (code=${code})`);
+          if (child === previewProc) previewProc = null;
+        });
+        const waitRes = await waitForPreviewReady(child, targetUrl, 20000);
+        if (!waitRes.ready) {
+          await killProcessTree(child);
+          if (child === previewProc) previewProc = null;
+          const diagnosis = await buildPreviewDiagnosis({
+            ws,
+            port: targetPort,
+            exitCode: waitRes.exitCode,
+            output: waitRes.output || (waitRes.timedOut ? `Preview server timed out after 20s on port ${targetPort}` : ''),
+          });
+          lastPreviewDiagnosis = { workspaceDir: ws, diagnosis };
+          return sendJson(res, 500, { ok: false, error: 'PREVIEW_FAILED', diagnosis });
+        }
+        lastPreviewDiagnosis = null;
+        return sendJson(res, 200, { url: `http://localhost:${targetPort}`, port: targetPort, ready: true });
       }
 
       // 7. AI 对话与提交摘要 API
@@ -737,7 +1010,15 @@ export function startBridgeServer({
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
-      resolve({ server, port: addr.port, close: () => { previewProc?.kill(); server.close(); } });
+      resolve({
+        server,
+        port: addr.port,
+        close: () => {
+          if (previewProc) killProcessTree(previewProc);
+          if (installJob?.child && installJob.status === 'running') killProcessTree(installJob.child);
+          server.close();
+        },
+      });
     });
   });
 }

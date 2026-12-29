@@ -368,10 +368,11 @@ html.dark .btn-danger { color: #f87171; }
   .sidebar { display: none; }
   .workspace.drawer-open .sidebar {
     display: flex; position: absolute; inset: 8px auto 8px 8px; z-index: 30;
-    width: 282px; border: 0; border-radius: 18px; background: var(--overlay); box-shadow: var(--studio-float-shadow);
+    width: 282px; border: 0; border-radius: 18px; overflow: hidden;
+    background: var(--overlay); box-shadow: var(--studio-float-shadow);
   }
 }
-.sidebar-head { padding: 16px 12px 0; display: grid; grid-template-columns: 1fr 34px; gap: 9px 6px; }
+.sidebar-head { padding: 14px 12px 0; display: grid; grid-template-columns: 1fr 34px; gap: 9px 6px; }
 #new-post-btn { grid-column: 2; grid-row: 1; font-size: 21px; border-radius: 50%; background: var(--fl-card); }
 #search-posts { grid-column: 1; grid-row: 1; min-width: 0; }
 .search-input {
@@ -553,7 +554,22 @@ html.dark .btn-danger { color: #f87171; }
 .comp-item span { font-size: var(--fs-xs); color: var(--studio-muted); }
 
 /* 分栏容器 + 扁六边形拖动分隔条 */
-.editor-split { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.editor-split { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.editor-split.mode-code .preview-jump-hint { display: none; }
+.preview-jump-hint {
+  position: absolute; right: 18px; bottom: 16px; z-index: 6;
+  display: flex; align-items: center; gap: 10px; max-width: min(360px, calc(50% - 28px));
+  padding: 9px 12px 9px 14px; border-radius: 14px;
+  background: var(--overlay); border: 1px solid var(--fl-divider);
+  box-shadow: var(--studio-float-shadow); font-size: var(--fs-xs); line-height: 1.5;
+  color: var(--studio-text);
+}
+.preview-jump-hint .icon-btn { flex: none; width: 22px; height: 22px; font-size: 15px; line-height: 1; }
+.cm-source-flash { animation: cmSourceFlash 1.25s ease-out; }
+@keyframes cmSourceFlash {
+  0% { background: color-mix(in srgb, var(--studio-accent) 28%, transparent); }
+  100% { background: transparent; }
+}
 .editor-split.mode-code .preview-pane,
 .editor-split.mode-code .split-resizer { display: none; }
 .editor-split.mode-preview .editor-pane,

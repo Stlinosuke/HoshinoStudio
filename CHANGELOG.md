@@ -3,9 +3,16 @@
 All notable changes to **HoshinoStudio Desktop** will be documented in this file.
 本项目由用户策划，并由 **Gemini & GPT 交叉维护**（交接上下文见 [COLLAB_LOG.md](./COLLAB_LOG.md)）。
 
-## [Unreleased]
+## [2.1.0-beta.3] - 2026-12-29 [by Gemini & GPT]
+
+### Added
+- [by Gemini] 新增受控依赖安装引擎（`core/deps.mjs` + `/api/deps/*`）：按锁文件自动识别 `pnpm` / `yarn` / `npm`（缺失工具时明确提示并支持改用 `npm` 或查看指引）、支持官方源与 `npmmirror` 单次传参隔离切换（偏好持久化、不改写 `.npmrc`）、页内玻璃安装弹窗（默认折叠实时脱敏日志 + 进程树安全「停止」+ 安装后自动复检并启动预览）。
+- [by Gemini] 新增规则化 Astro 预览诊断与一键修复（`/api/preview/diagnose` 与 `#preview-diag-dialog`）：覆盖缺少 Node、Node 版本过低、缺少依赖、端口被占用（支持自动换空闲端口启动）、配置/文章语法报错（文章直达写作台定位行号、配置文件在文件管理器中定位）及其他未知错误。
+- [by Gemini] 写作台预览区新增源码反向定位：`preview.js` 为标题、段落、列表项、引用、代码块、表格及媒体/公式挂载源码行号与偏移；支持双击普通块跳转并高亮闪动（受「设置 → 写作默认值」开关控制，双击公式仍打开 KaTeX 弹窗）、常驻原生右键菜单「定位到源码」（三语对齐），以及首次分栏右下角轻量气泡提示。
 
 ### Fixed
+- [by Gemini] 修复「部署配置」与「同步」抽屉顶部标题卡片紧贴外框边缘导致圆角视觉裁切的问题，重构为固定留白圆角标题 + 独立可滚动 `.drawer-body`，同步优化窄窗文章列表抽屉边界与刷新按钮布局。
+- [by Gemini] 为 AI 对话（45s/90s）与 AI 总结（30s/60s）增加前后端双保险超时、手动「停止」中止、`res.on('close')` 断连清理、`err.cause` 网络原因透出、思考模型省略 `temperature` 及 `[ai]` 调试日志。
 - [by Gemini] 草稿合并发生冲突时显示涉及的文件，可选择草稿优先、主分支优先或暂不合并。支持简中、繁中和英文。
 - [by GPT] 修复 Windows 下启动窗口被其他应用遮挡时，首屏可能一直空白，直到切到前台才显示的问题。首帧就绪后恢复后台节流。
 

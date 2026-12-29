@@ -1177,7 +1177,15 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   function normalizeBlockHtml(html) {
     return String(html || '')
       .replace(/\sdata-pv-block="\d+"/g, '')
-      .replace(/\sdata-media="\d+"/g, '');
+      .replace(/\sdata-media="\d+"/g, '')
+      .replace(/\sdata-source-(?:line|start|end)="\d+"/g, '');
+  }
+
+  function syncSourceAttrs(targetNode, freshNode) {
+    for (const attr of ['data-source-line', 'data-source-start', 'data-source-end']) {
+      if (freshNode.hasAttribute(attr)) targetNode.setAttribute(attr, freshNode.getAttribute(attr));
+      else targetNode.removeAttribute(attr);
+    }
   }
 
   function syncBlockIndices(targetNode, freshNode) {
@@ -1192,11 +1200,19 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     } else {
       targetNode.removeAttribute('data-media');
     }
+    syncSourceAttrs(targetNode, freshNode);
     const oldMedias = targetNode.querySelectorAll('.preview-media[data-media]');
     const newMedias = freshNode.querySelectorAll('.preview-media[data-media]');
     if (oldMedias.length === newMedias.length) {
       for (let i = 0; i < oldMedias.length; i++) {
         oldMedias[i].setAttribute('data-media', newMedias[i].getAttribute('data-media'));
+      }
+    }
+    const oldSources = targetNode.querySelectorAll('[data-source-line]');
+    const newSources = freshNode.querySelectorAll('[data-source-line]');
+    if (oldSources.length === newSources.length) {
+      for (let i = 0; i < oldSources.length; i++) {
+        syncSourceAttrs(oldSources[i], newSources[i]);
       }
     }
   }
@@ -1364,6 +1380,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         node.setAttribute('aria-label', t('math.edit') + ' · ' + range.text);
         node.ondblclick = e => {
           e.preventDefault();
+          e.stopPropagation();
           window.getSelection()?.removeAllRanges();
           openMathEditor(range.large, range);
         };
@@ -1873,6 +1890,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     updatePreview();
     syncAllCustomSelects();
     renderStartPage();
+    maybeShowPreviewJumpHint();
     return true;
   }
 
@@ -2466,6 +2484,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     const pending = pendingFiles().length;
     const before = checkedPaths();
     if (!await canLeave()) return;
+    if (!await confirmStopInstallIfBusy()) return;
     if (pending) {
       await loadPublishCenter();
       if (!before.length || JSON.stringify(before) !== JSON.stringify(checkedPaths())) {
@@ -2534,6 +2553,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   async function mergeBranch(source, target) {
     if (publishing || state.switching) return;
     if (!await canLeave()) return;
+    if (!await confirmStopInstallIfBusy()) return;
     let conflict = null;
     const executeMerge = async (strategy = 'default') => {
       publishing = true;
@@ -2786,6 +2806,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       $('git-files-list').querySelectorAll('[data-discard]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           if (!await canLeave()) return;
+    if (!await confirmStopInstallIfBusy()) return;
           if (!await confirmTask(t('dialog.confirmDiscardBtn'), t('dialog.confirmDiscardFile', { path: btn.dataset.discard }), t('dialog.confirmDiscardBtn'),
               () => api('/api/git/discard', { method: 'POST', body: JSON.stringify({ path: btn.dataset.discard }) }))) return;
           await loadPublishCenter();
@@ -4218,6 +4239,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       if (!dir) return;
     }
     if (!await canLeave()) return;
+    if (!await confirmStopInstallIfBusy()) return;
     const settings = state.activeView === 'settings';
     const overlay = $('ws-transition');
     const y = $('view-settings').scrollTop;
@@ -4587,6 +4609,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
     localStorage.setItem('hoshino-studio-editor-mode', mode);
     if (cmEditor) setTimeout(() => cmEditor.refresh(), 20);
+    maybeShowPreviewJumpHint();
   }
 
   function initSplitResizer() {
@@ -4970,11 +4993,12 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     if (window.hoshinoDesktop?.onRequestClose) {
       window.hoshinoDesktop.onRequestClose(async () => {
         if ($('confirm-dialog').open || state.switching || batchSaving) return;
+        if (!await confirmStopInstallIfBusy()) return;
         if (await canLeave()) window.hoshinoDesktop.confirmClose?.();
       });
     } else {
       window.addEventListener('beforeunload', e => {
-        if (pendingFiles().length || batchSaving || state.saving) e.returnValue = false;
+        if (pendingFiles().length || batchSaving || state.saving || depsInstalling) e.returnValue = false;
       });
     }
 
@@ -5162,13 +5186,85 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       }
     });
 
+    const JUMP_HINT_KEY = 'hoshino-studio-preview-jump-hint-seen';
+    let pendingPreviewJumpTarget = null;
+    let cmFlashTimer = 0;
+
+    function hidePreviewJumpHint(persist = false) {
+      $('preview-jump-hint')?.classList.add('hidden');
+      if (persist) localStorage.setItem(JUMP_HINT_KEY, '1');
+    }
+
+    window.maybeShowPreviewJumpHint = () => {
+      if (localStorage.getItem(JUMP_HINT_KEY) === '1') return;
+      const split = $('editor-split');
+      if (!split || !split.classList.contains('mode-split') || !state.current) return;
+      $('preview-jump-hint')?.classList.remove('hidden');
+    };
+
+    function resolvePreviewSourceTarget(node) {
+      if (!(node instanceof Element)) return null;
+      const previewEl = $('preview-content');
+      if (!previewEl || !previewEl.contains(node)) return null;
+      const el = node.closest('[data-source-line]');
+      if (!el || !previewEl.contains(el)) return null;
+      const line = Number(el.dataset.sourceLine);
+      if (!Number.isInteger(line) || line < 1) return null;
+      return {
+        line,
+        start: el.dataset.sourceStart != null ? Number(el.dataset.sourceStart) : null,
+        end: el.dataset.sourceEnd != null ? Number(el.dataset.sourceEnd) : null,
+      };
+    }
+
+    function jumpToSourceLine(target) {
+      if (!target || !cmEditor) return;
+      const split = $('editor-split');
+      if (split?.classList.contains('mode-preview')) {
+        setEditorMode('split');
+      }
+      const maxLine = Math.max(0, cmEditor.lineCount() - 1);
+      const lineIndex = Math.max(0, Math.min(maxLine, Number(target.line || 1) - 1));
+      const doJump = () => {
+        cmEditor.refresh();
+        cmEditor.setCursor({ line: lineIndex, ch: 0 });
+        cmEditor.focus();
+        const coords = cmEditor.charCoords({ line: lineIndex, ch: 0 }, 'local');
+        const scroller = cmEditor.getScrollerElement();
+        const top = Math.max(0, coords.top - scroller.clientHeight * 0.32);
+        scroller.scrollTo({ top, behavior: reduceEffects.matches ? 'auto' : 'smooth' });
+        cmEditor.addLineClass(lineIndex, 'background', 'cm-source-flash');
+        clearTimeout(cmFlashTimer);
+        cmFlashTimer = setTimeout(() => {
+          cmEditor.removeLineClass(lineIndex, 'background', 'cm-source-flash');
+        }, 1300);
+        hidePreviewJumpHint(true);
+      };
+      if (split?.classList.contains('mode-preview')) setTimeout(doJump, 40);
+      else doJump();
+    }
+
+    $('preview-jump-hint-close')?.addEventListener('click', () => hidePreviewJumpHint(true));
+
     // 预览区划词弹出悬浮菜单（Electron 桌面版优先使用原生右键菜单）
     $('preview-content').addEventListener('mouseup', () => {
       if (!window.hoshinoDesktop) setTimeout(() => showBubbleFromPreview(), 15);
     });
+    $('preview-content').addEventListener('dblclick', (e) => {
+      if (!prefs.previewJump) return;
+      const targetEl = e.target instanceof Element ? e.target : null;
+      if (!targetEl) return;
+      if (targetEl.closest('.katex, .preview-media.media-inline, .preview-media.media-display, a, button, summary, input, textarea')) return;
+      const jumpTarget = resolvePreviewSourceTarget(targetEl);
+      if (!jumpTarget) return;
+      e.preventDefault();
+      window.getSelection()?.removeAllRanges();
+      jumpToSourceLine(jumpTarget);
+    });
     $('preview-content').addEventListener('contextmenu', (e) => {
       if (!window.hoshinoDesktop) return;
       e.preventDefault();
+      pendingPreviewJumpTarget = resolvePreviewSourceTarget(e.target);
       const selObj = window.getSelection();
       const text = selObj ? selObj.toString().trim() : '';
       if (text) {
@@ -5182,12 +5278,22 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       } else {
         activeSelection = null;
       }
-      window.hoshinoDesktop.showContextMenu({ hasSelection: Boolean(activeSelection), source: 'preview', lang: window.hoshinoI18n?.getLang() || 'zh-CN' });
+      window.hoshinoDesktop.showContextMenu({
+        hasSelection: Boolean(activeSelection),
+        canJumpToSource: Boolean(pendingPreviewJumpTarget),
+        source: 'preview',
+        lang: window.hoshinoI18n?.getLang() || 'zh-CN',
+      });
     });
 
     // Electron 原生右键菜单回调
     if (window.hoshinoDesktop) {
       window.hoshinoDesktop.onContextMenuAction(({ action, arg }) => {
+        if (action === 'jump-source') {
+          if (pendingPreviewJumpTarget) jumpToSourceLine(pendingPreviewJumpTarget);
+          pendingPreviewJumpTarget = null;
+          return;
+        }
         if (action === 'format') applySelectionFormat(arg);
         else if (action === 'builder') openCardBuilder(arg);
         else if (action === 'snippet' && SNIPPETS[arg]) insertAtCursor(SNIPPETS[arg](getEditorSelection()));
@@ -5469,6 +5575,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
 
     $('git-pull-btn')?.addEventListener('click', async () => {
       if (!await canLeave()) return;
+    if (!await confirmStopInstallIfBusy()) return;
       const btn = $('git-pull-btn');
       const remote = $('git-remote-select')?.value || 'origin';
       btn.disabled = true;
@@ -5527,6 +5634,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
     $('run-build-btn').addEventListener('click', async () => {
       if (!await canLeave()) return;
+    if (!await confirmStopInstallIfBusy()) return;
       const btn = $('run-build-btn');
       const labelSpan = btn.querySelector('span');
       const oldText = labelSpan ? labelSpan.textContent : btn.textContent;
@@ -5555,32 +5663,10 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
         if (labelSpan) labelSpan.textContent = oldText;
       }
     });
-    $('start-preview-btn').addEventListener('click', async () => {
-      if (intro && !await intro.previewReady()) return;
-      const btn = $('start-preview-btn');
-      const labelSpan = btn.querySelector('span');
-      const oldText = labelSpan ? labelSpan.textContent : btn.textContent;
-      btn.disabled = true;
-      if (labelSpan) labelSpan.textContent = '…';
-      try {
-        const res = await api('/api/preview/start', { method: 'POST' });
-        if (res.ready && res.url) {
-          setStatus(res.url);
-          if (window.hoshinoDesktop?.openExternal) {
-            await window.hoshinoDesktop.openExternal(res.url);
-          } else {
-            window.open(res.url, '_blank');
-          }
-        }
-      } catch (err) {
-        pushNotification({ type: 'error', title: t('notify.actionFailTitle'), body: err.message, detail: err.message });
-      } finally {
-        btn.disabled = false;
-        if (labelSpan) labelSpan.textContent = oldText;
-      }
-    });
+    $('start-preview-btn').addEventListener('click', () => startBlogPreview({ autoPort: false }));
     $('do-push-btn').addEventListener('click', async () => {
       if (!await canLeave()) return;
+    if (!await confirmStopInstallIfBusy()) return;
       const remote = $('git-remote-select')?.value || 'origin';
       const branch = state.currentBranch || '';
       const run = async () => {
@@ -5803,6 +5889,7 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
     });
 
     $('runtime-refresh').onclick = () => loadRuntime(true);
+    $('runtime-diagnose-btn').onclick = () => runPreviewDiagnose();
     $('runtime-copy').onclick = async () => {
       try {
         await navigator.clipboard.writeText($('runtime-command').textContent);
@@ -5843,13 +5930,413 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
   let runtimeBusy = false;
   const runtimeNames = { node: 'Node.js', npm: 'npm', git: 'Git' };
 
+  let depsInstalling = false;
+  let depsInfoCache = null;
+  let depsEventSource = null;
+  let depsSelectedManager = 'npm';
+  let depsAfterSuccess = '';
+
+  function maybeShowPreviewJumpHint() {
+    window.maybeShowPreviewJumpHint?.();
+  }
+
+  function closeDepsStream() {
+    if (depsEventSource) {
+      depsEventSource.close();
+      depsEventSource = null;
+    }
+  }
+
+  async function confirmStopInstallIfBusy() {
+    if (!depsInstalling) return true;
+    const ok = await askConfirm(t('deps.confirmAbort'), {
+      title: t('deps.title'),
+      okText: t('deps.stop'),
+      danger: true,
+    });
+    if (!ok) return false;
+    try { await api('/api/deps/install/stop', { method: 'POST' }); } catch {}
+    depsInstalling = false;
+    closeDepsStream();
+    return true;
+  }
+
+  function syncDepsRegistryUi() {
+    const active = prefs.installRegistry === 'npmmirror' ? 'npmmirror' : 'official';
+    document.querySelectorAll('[data-install-registry]').forEach(btn => {
+      btn.classList.toggle('is-active', btn.dataset.installRegistry === active);
+      btn.setAttribute('aria-pressed', String(btn.dataset.installRegistry === active));
+    });
+  }
+
+  function appendDepsLogLine(line) {
+    const el = $('deps-log-output');
+    if (!el) return;
+    el.textContent += (el.textContent ? '\n' : '') + line;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function renderDepsState(job) {
+    const running = job?.status === 'running';
+    depsInstalling = running;
+    $('deps-progress-wrap').classList.toggle('hidden', !running);
+    $('deps-stop-btn').classList.toggle('hidden', !running);
+    $('deps-start-btn').disabled = running;
+    if (running) {
+      if (job.stage === 'verifying') $('deps-stage-text').textContent = t('deps.stageVerifying');
+      else if (job.stage === 'stopping') $('deps-stage-text').textContent = t('deps.stageStopping');
+      else $('deps-stage-text').textContent = t('deps.stageInstalling', { command: job.command || `${depsSelectedManager} install` });
+      return;
+    }
+    if (job?.status === 'stopped') {
+      $('deps-stage-text').textContent = t('deps.stageStopped');
+      $('deps-start-btn').classList.remove('hidden');
+      $('deps-preview-btn').classList.add('hidden');
+    } else if (job?.status === 'done') {
+      $('deps-stage-text').textContent = t(job.hasAstro ? 'deps.stageDone' : 'deps.stageDoneNoAstro');
+      if (job.hasAstro) {
+        $('deps-start-btn').classList.add('hidden');
+        $('deps-preview-btn').classList.remove('hidden');
+      } else {
+        $('deps-start-btn').classList.remove('hidden');
+        $('deps-preview-btn').classList.add('hidden');
+      }
+    } else if (job?.status === 'failed') {
+      $('deps-stage-text').textContent = t('deps.stageFailed', { code: job.exitCode ?? -1 });
+      $('deps-start-btn').classList.remove('hidden');
+      $('deps-preview-btn').classList.add('hidden');
+    }
+  }
+
+  function connectDepsStream() {
+    closeDepsStream();
+    const es = new EventSource('/api/deps/install/stream');
+    depsEventSource = es;
+    es.addEventListener('state', (e) => {
+      try { renderDepsState(JSON.parse(e.data)); } catch {}
+    });
+    es.addEventListener('log', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data?.line) appendDepsLogLine(data.line);
+      } catch {}
+    });
+    es.addEventListener('done', async (e) => {
+      closeDepsStream();
+      let payload = null;
+      try { payload = JSON.parse(e.data); } catch {}
+      renderDepsState(payload);
+      await Promise.all([loadRuntime(true), intro?.recheck?.(true)]);
+    });
+    es.onerror = () => {
+      if (depsEventSource === es && !depsInstalling) closeDepsStream();
+    };
+  }
+
+  async function openDepsInstallDialog({ afterSuccess = '' } = {}) {
+    const dialog = $('deps-install-dialog');
+    if (!dialog) return;
+    depsAfterSuccess = afterSuccess;
+    syncDepsRegistryUi();
+    $('deps-log-output').textContent = '';
+    $('deps-log-details').open = false;
+    $('deps-stage-text').textContent = t('deps.stageIdle');
+    $('deps-missing-manager').classList.add('hidden');
+    $('deps-start-btn').classList.remove('hidden');
+    $('deps-preview-btn').classList.add('hidden');
+    $('deps-stop-btn').classList.add('hidden');
+    $('deps-progress-wrap').classList.add('hidden');
+
+    let info;
+    try {
+      info = await api('/api/deps/info');
+      depsInfoCache = info;
+    } catch (err) {
+      reportFailure(err);
+      return;
+    }
+    $('deps-ws-badge').textContent = info.workspaceName || '';
+    depsSelectedManager = info.detected?.manager || 'npm';
+    const updateManagerText = () => {
+      const lockfile = info.detected?.lockfile || '';
+      $('deps-manager-info').textContent = lockfile && depsSelectedManager === info.detected?.manager
+        ? t('deps.detected', { manager: depsSelectedManager, lockfile })
+        : t('deps.detectedNoLock', { manager: depsSelectedManager });
+      const missingNode = !info.hasNode;
+      const missingMgr = !missingNode && !info.available?.[depsSelectedManager];
+      $('deps-missing-manager').classList.toggle('hidden', !missingNode && !missingMgr);
+      if (missingNode) {
+        $('deps-missing-text').textContent = t('deps.missingNode');
+        $('deps-use-npm-btn').classList.add('hidden');
+        $('deps-start-btn').disabled = true;
+      } else if (missingMgr) {
+        $('deps-missing-text').textContent = t('deps.missingManager', { manager: depsSelectedManager });
+        $('deps-use-npm-btn').classList.toggle('hidden', depsSelectedManager === 'npm' || !info.available?.npm);
+        $('deps-start-btn').disabled = true;
+      } else {
+        $('deps-start-btn').disabled = Boolean(info.activeJob?.status === 'running');
+      }
+    };
+    updateManagerText();
+
+    document.querySelectorAll('[data-install-registry]').forEach(btn => {
+      btn.onclick = () => {
+        if (depsInstalling) return;
+        prefs.installRegistry = btn.dataset.installRegistry === 'npmmirror' ? 'npmmirror' : 'official';
+        syncDepsRegistryUi();
+        persistPreferences();
+      };
+    });
+    $('deps-use-npm-btn').onclick = () => {
+      depsSelectedManager = 'npm';
+      updateManagerText();
+    };
+    $('deps-guide-btn').onclick = () => {
+      dialog.close();
+      intro?.openGuide?.();
+    };
+    $('deps-copy-log').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText($('deps-log-output').textContent || '');
+        setStatus(t('ai.copied'));
+      } catch (err) { reportFailure(err); }
+    };
+    $('deps-start-btn').onclick = async () => {
+      if (depsInstalling) return;
+      $('deps-log-output').textContent = '';
+      try {
+        const job = await api('/api/deps/install', {
+          method: 'POST',
+          body: JSON.stringify({
+            manager: depsSelectedManager,
+            registry: prefs.installRegistry === 'npmmirror' ? 'npmmirror' : 'official',
+          }),
+        });
+        renderDepsState(job);
+        connectDepsStream();
+      } catch (err) {
+        if (err.code === 'INSTALL_IN_PROGRESS') reportFailure(new Error(t('deps.inProgress')));
+        else if (err.code === 'MANAGER_MISSING') reportFailure(new Error(t('deps.missingBoth', { manager: depsSelectedManager })));
+        else reportFailure(err);
+      }
+    };
+    $('deps-stop-btn').onclick = async () => {
+      try { await api('/api/deps/install/stop', { method: 'POST' }); } catch (err) { reportFailure(err); }
+    };
+    $('deps-preview-btn').onclick = () => {
+      dialog.close();
+      startBlogPreview({ autoPort: false });
+    };
+    $('deps-close-btn').onclick = async () => {
+      if (depsInstalling && !await confirmStopInstallIfBusy()) return;
+      dialog.close();
+    };
+    dialog.oncancel = async (e) => {
+      if (!depsInstalling) return;
+      e.preventDefault();
+      if (await confirmStopInstallIfBusy()) dialog.close();
+    };
+    if (info.activeJob?.status === 'running') {
+      renderDepsState(info.activeJob);
+      connectDepsStream();
+    }
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function openPreviewDiagDialog(diagnosis) {
+    const dialog = $('preview-diag-dialog');
+    if (!dialog || !diagnosis) return;
+    const code = diagnosis.code || 'UNKNOWN_PREVIEW_ERROR';
+    const titleKey = `diag.${code}.title`;
+    const summaryKey = `diag.${code}.summary`;
+    $('diag-title').textContent = t(titleKey);
+    $('diag-summary').textContent = code === 'PORT_IN_USE'
+      ? t(summaryKey, { port: diagnosis.port || 4321 })
+      : t(summaryKey);
+
+    const metaBox = $('diag-meta');
+    if (code === 'NODE_VERSION_LOW') {
+      metaBox.textContent = t('diag.NODE_VERSION_LOW.meta', {
+        current: diagnosis.currentVersion || '?',
+        required: diagnosis.requiredVersion || '?',
+      });
+      metaBox.classList.remove('hidden');
+    } else if (code === 'CONFIG_OR_CONTENT_ERROR' && diagnosis.filePath) {
+      metaBox.textContent = `${diagnosis.filePath}${diagnosis.line ? `:${diagnosis.line}` : ''}`;
+      metaBox.classList.remove('hidden');
+    } else if (code === 'PORT_IN_USE') {
+      metaBox.textContent = `127.0.0.1:${diagnosis.port || 4321}`;
+      metaBox.classList.remove('hidden');
+    } else {
+      metaBox.classList.add('hidden');
+    }
+
+    $('diag-log-output').textContent = diagnosis.logs || diagnosis.summary || '';
+    $('diag-log-details').open = code === 'UNKNOWN_PREVIEW_ERROR';
+    $('diag-copy-log').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText($('diag-log-output').textContent || '');
+        setStatus(t('ai.copied'));
+      } catch (err) { reportFailure(err); }
+    };
+    $('diag-close-btn').onclick = () => dialog.close();
+
+    const secondary = $('diag-secondary-btn');
+    const primary = $('diag-primary-btn');
+    secondary.classList.add('hidden');
+    secondary.onclick = null;
+    primary.onclick = null;
+
+    if (code === 'MISSING_RUNTIME' || code === 'NODE_VERSION_LOW') {
+      secondary.textContent = t('diag.recheck');
+      secondary.classList.remove('hidden');
+      secondary.onclick = async () => {
+        await loadRuntime(true);
+        dialog.close();
+        runPreviewDiagnose();
+      };
+      primary.textContent = t('diag.openGuide');
+      primary.onclick = () => {
+        dialog.close();
+        intro?.openGuide?.();
+      };
+    } else if (code === 'MISSING_DEPS') {
+      primary.textContent = t('diag.installDeps');
+      primary.onclick = () => {
+        dialog.close();
+        openDepsInstallDialog({ afterSuccess: 'preview' });
+      };
+    } else if (code === 'PORT_IN_USE') {
+      primary.textContent = t('diag.autoPort');
+      primary.onclick = () => {
+        dialog.close();
+        startBlogPreview({ autoPort: true });
+      };
+    } else if (code === 'CONFIG_OR_CONTENT_ERROR') {
+      secondary.textContent = t('diag.copySummary');
+      secondary.classList.remove('hidden');
+      secondary.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(`${diagnosis.summary}\n\n${diagnosis.logs || ''}`.trim());
+          setStatus(t('ai.copied'));
+        } catch (err) { reportFailure(err); }
+      };
+      if (diagnosis.isPost && diagnosis.filePath) {
+        primary.textContent = t('diag.openPost');
+        primary.onclick = async () => {
+          dialog.close();
+          const rel = diagnosis.filePath.replace(/^src\/content\/posts\//i, '');
+          const match = state.posts.find(p => p.filename === rel || p.filename.endsWith('/' + rel));
+          if (!match) {
+            pushNotification({ type: 'warning', title: t('notify.actionFailTitle'), body: t('diag.fileMissing', { file: diagnosis.filePath }) });
+            return;
+          }
+          switchView('editor');
+          await openPost(match.filename);
+          if (diagnosis.line) {
+            setTimeout(() => {
+              const target = { line: diagnosis.line };
+              const split = $('editor-split');
+              if (split?.classList.contains('mode-preview')) setEditorMode('split');
+              if (cmEditor) {
+                const maxLine = Math.max(0, cmEditor.lineCount() - 1);
+                const idx = Math.max(0, Math.min(maxLine, target.line - 1));
+                cmEditor.setCursor({ line: idx, ch: 0 });
+                cmEditor.focus();
+                cmEditor.addLineClass(idx, 'background', 'cm-source-flash');
+                setTimeout(() => cmEditor.removeLineClass(idx, 'background', 'cm-source-flash'), 1300);
+              }
+            }, 80);
+          }
+        };
+      } else if (diagnosis.filePath) {
+        primary.textContent = t('diag.revealConfig');
+        primary.onclick = async () => {
+          await window.hoshinoDesktop?.showInFolder?.(diagnosis.filePath);
+        };
+      } else {
+        primary.textContent = t('diag.retry');
+        primary.onclick = () => {
+          dialog.close();
+          startBlogPreview({ autoPort: false });
+        };
+      }
+    } else {
+      secondary.textContent = t('diag.copyLog');
+      secondary.classList.remove('hidden');
+      secondary.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(diagnosis.logs || diagnosis.summary || '');
+          setStatus(t('ai.copied'));
+        } catch (err) { reportFailure(err); }
+      };
+      primary.textContent = t('diag.retry');
+      primary.onclick = () => {
+        dialog.close();
+        startBlogPreview({ autoPort: false });
+      };
+    }
+
+    if (!dialog.open) dialog.showModal();
+  }
+
+  async function runPreviewDiagnose() {
+    if (!state.workspaceValid) return;
+    try {
+      const res = await api('/api/preview/diagnose', { method: 'POST' });
+      if (res.ok || !res.diagnosis) {
+        pushNotification({ type: 'success', title: t('runtime.diagnose'), body: t('diag.healthy') });
+      } else {
+        openPreviewDiagDialog(res.diagnosis);
+      }
+    } catch (err) {
+      reportFailure(err);
+    }
+  }
+
+  async function startBlogPreview({ autoPort = false } = {}) {
+    const btn = $('start-preview-btn');
+    const labelSpan = btn?.querySelector('span');
+    const oldText = labelSpan ? labelSpan.textContent : btn?.textContent || '';
+    if (btn) btn.disabled = true;
+    if (labelSpan) labelSpan.textContent = '…';
+    try {
+      const res = await api('/api/preview/start', {
+        method: 'POST',
+        body: JSON.stringify({ autoPort }),
+      });
+      if (res.ready && res.url) {
+        setStatus(res.url);
+        if (window.hoshinoDesktop?.openExternal) {
+          await window.hoshinoDesktop.openExternal(res.url);
+        } else {
+          window.open(res.url, '_blank');
+        }
+      }
+    } catch (err) {
+      if (err?.code === 'PREVIEW_FAILED' && err.data?.diagnosis) {
+        openPreviewDiagDialog(err.data.diagnosis);
+      } else {
+        pushNotification({ type: 'error', title: t('notify.actionFailTitle'), body: err.message, detail: err.message });
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+      if (labelSpan) labelSpan.textContent = oldText;
+    }
+  }
+
   async function loadRuntime(refresh = false) {
     if (runtimeBusy) return;
     runtimeBusy = true;
     renderRuntime();
     try {
       const desktop = window.hoshinoDesktop;
-      runtimeTools = (await (refresh ? desktop.refreshRuntime() : desktop.checkRuntime())).tools;
+      const [rt, deps] = await Promise.all([
+        refresh ? desktop.refreshRuntime() : desktop.checkRuntime(),
+        state.workspaceValid ? api('/api/deps/info').catch(() => null) : Promise.resolve(null),
+      ]);
+      runtimeTools = rt?.tools || {};
+      depsInfoCache = deps;
     } catch { runtimeTools = {}; }
     finally { runtimeBusy = false; renderRuntime(); }
   }
@@ -5881,6 +6368,37 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       row.append(info, badge);
       results.append(row);
       if (status !== 'ok' && status !== 'checking') packages.add(key === 'git' ? 'Git.Git' : 'OpenJS.NodeJS.LTS');
+    }
+    if (state.workspaceValid) {
+      const row = document.createElement('div');
+      row.className = 'settings-row';
+      const info = document.createElement('div');
+      info.className = 'settings-row-info';
+      const name = document.createElement('strong');
+      name.textContent = t('runtime.workspaceDeps');
+      const desc = document.createElement('span');
+      desc.className = 'muted';
+      if (depsInfoCache?.detected?.lockfile) {
+        desc.textContent = t('deps.detected', { manager: depsInfoCache.detected.manager, lockfile: depsInfoCache.detected.lockfile });
+      }
+      info.append(name, desc);
+      const right = document.createElement('div');
+      right.className = 'runtime-badge-wrap';
+      const badge = document.createElement('span');
+      const ready = Boolean(depsInfoCache?.hasAstro);
+      badge.dataset.status = runtimeBusy ? 'checking' : ready ? 'ok' : 'missing';
+      badge.textContent = runtimeBusy ? t('runtime.checking') : t(ready ? 'runtime.depsReady' : 'runtime.depsMissing');
+      right.append(badge);
+      if (!runtimeBusy && !ready) {
+        const installBtn = document.createElement('button');
+        installBtn.type = 'button';
+        installBtn.className = 'btn btn-primary btn-sm';
+        installBtn.textContent = t('runtime.installDeps');
+        installBtn.onclick = () => openDepsInstallDialog({ afterSuccess: '' });
+        right.append(installBtn);
+      }
+      row.append(info, right);
+      results.append(row);
     }
     $('runtime-help').hidden = !packages.size;
     $('runtime-command').textContent = ['winget', 'install', ...packages].join(' ');
@@ -6086,7 +6604,8 @@ import { createPreview, mathOptions, moveSource } from './preview.js';
       return enterWorkbench();
     }
     intro = createOnboarding({ startup, api, enter: enterWorkbench, appearance,
-      view: switchView, canLeave: () => !publishing && !state.switching && canLeave() });
+      view: switchView, canLeave: () => !publishing && !state.switching && canLeave(),
+      openInstallDeps: (opts) => openDepsInstallDialog(opts) });
     await intro.start();
   }
 

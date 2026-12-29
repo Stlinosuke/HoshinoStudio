@@ -17,6 +17,33 @@ function wrap(token, html) {
   return `<span class="preview-media media-${kind}" data-media="${token.mediaId}" draggable="true">${html}</span>`;
 }
 
+function lineOfOffset(source, offset) {
+  let line = 1;
+  for (let i = 0; i < offset && i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+function sourceAttrs(src) {
+  if (!src) return '';
+  return ` data-source-line="${src.line}" data-source-start="${src.start}" data-source-end="${src.end}"`;
+}
+
+function injectSourceAttrs(html, src) {
+  if (!src || !html) return html;
+  return html.replace(/^(\s*<[a-z][\w-]*)([^>]*>)/i, (match, open, rest) => {
+    if (/\bdata-source-line=/.test(rest)) return match;
+    return `${open}${sourceAttrs(src)}${rest}`;
+  });
+}
+
+function trimTrailingNewlinesLen(raw) {
+  return raw.length - (raw.match(/\n+$/)?.[0].length || 0);
+}
+
+const SOURCE_TOKEN_TYPES = new Set(['heading', 'paragraph', 'list_item', 'blockquote', 'code', 'table']);
+
 export function createPreview(marked, katex) {
   function renderMath(token) {
     const html = katex.renderToString(token.text.trim(), {
@@ -24,26 +51,45 @@ export function createPreview(marked, katex) {
     });
     return wrap(token, html);
   }
-  const parser = new marked.Marked({ breaks: true, gfm: true, extensions: [
-    {
-      name: 'blockMath', level: 'block', start(src) {
-        const pos = src.indexOf('\n$$');
-        return pos < 0 ? undefined : pos + 1;
+  const baseRenderer = new marked.Renderer();
+  function wrapSourceRenderer(name) {
+    return function (token) {
+      const rendered = baseRenderer[name].call(this, token);
+      return token._src ? injectSourceAttrs(rendered, token._src) : rendered;
+    };
+  }
+  const parser = new marked.Marked({
+    breaks: true,
+    gfm: true,
+    renderer: {
+      heading: wrapSourceRenderer('heading'),
+      paragraph: wrapSourceRenderer('paragraph'),
+      listitem: wrapSourceRenderer('listitem'),
+      blockquote: wrapSourceRenderer('blockquote'),
+      code: wrapSourceRenderer('code'),
+      table: wrapSourceRenderer('table'),
+    },
+    extensions: [
+      {
+        name: 'blockMath', level: 'block', start(src) {
+          const pos = src.indexOf('\n$$');
+          return pos < 0 ? undefined : pos + 1;
+        },
+        tokenizer: src => formula(src, true), renderer: renderMath,
       },
-      tokenizer: src => formula(src, true), renderer: renderMath,
-    },
-    {
-      name: 'inlineMath', level: 'inline', start: src => src.indexOf('$'),
-      tokenizer: src => formula(src, false), renderer: renderMath,
-    },
-    { name: 'html', renderer(token) {
-      return token.mediaId == null ? false : wrap(token, token.raw.trimEnd());
-    } },
-    { name: 'image', renderer(token) {
-      if (token.mediaId == null) return false;
-      return wrap(token, this.parser.renderer.image(token));
-    } },
-  ] });
+      {
+        name: 'inlineMath', level: 'inline', start: src => src.indexOf('$'),
+        tokenizer: src => formula(src, false), renderer: renderMath,
+      },
+      { name: 'html', renderer(token) {
+        return token.mediaId == null ? false : wrap(token, token.raw.trimEnd());
+      } },
+      { name: 'image', renderer(token) {
+        if (token.mediaId == null) return false;
+        return wrap(token, this.parser.renderer.image(token));
+      } },
+    ],
+  });
 
   return function render(source, interactive = true) {
     if (!interactive) return { html: parser.parse(source) };
@@ -54,6 +100,13 @@ export function createPreview(marked, katex) {
     let cursor = 0;
     let html = '';
     function locate(token, start, block, parent = null) {
+      if (SOURCE_TOKEN_TYPES.has(token.type)) {
+        token._src = {
+          line: lineOfOffset(source, start),
+          start,
+          end: start + trimTrailingNewlinesLen(token.raw),
+        };
+      }
       // 画廊和卡片中的图片跟随外层组件，独立 HTML 图片可单独移动。
       const htmlImage = token.type === 'html' && !token.inRawBlock && /^<img\b[^>]*>\s*$/i.test(token.raw);
       const raw = htmlImage ? token.raw.trimEnd() : token.formula || token.raw;
@@ -86,10 +139,16 @@ export function createPreview(marked, katex) {
         continue;
       }
       cursor = start + token.raw.length;
-      const block = { start, end: cursor - (token.raw.match(/\n+$/)?.[0].length || 0), type: token.type };
+      const block = {
+        start,
+        end: start + trimTrailingNewlinesLen(token.raw),
+        line: lineOfOffset(source, start),
+        type: token.type,
+      };
       locate(token, start, block);
       const part = output.parse([token]);
-      html += part.replace(/^(\s*<[a-z][\w-]*)\b/i, `$1 data-pv-block="${blocks.length}"`);
+      const withBlock = part.replace(/^(\s*<[a-z][\w-]*)\b/i, `$1 data-pv-block="${blocks.length}"`);
+      html += injectSourceAttrs(withBlock, block);
       blocks.push(block);
     }
     return { html, blocks, media };

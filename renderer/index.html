@@ -818,6 +818,10 @@
                 <article id="preview-content" class="article-prose"></article>
               </div>
             </section>
+            <div id="preview-jump-hint" class="preview-jump-hint glass-surface hidden" role="status">
+              <span data-i18n="editor.previewJumpHint"></span>
+              <button type="button" id="preview-jump-hint-close" class="icon-btn" data-i18n-aria="notify.close">×</button>
+            </div>
           </div>
           </div>
           <div class="document-footer"><span id="save-status" role="status"></span><span id="status-words">0</span><span>Markdown</span></div>
@@ -1042,6 +1046,7 @@
           <div id="drawer-shade" class="hidden"></div>
           <aside id="deploy-drawer" class="glass-surface hidden">
             <div class="card-head"><strong data-i18n="wb.deploy"></strong><button id="drawer-close" class="icon-btn" data-i18n-tip="notify.close">×</button></div>
+            <div class="drawer-body">
           <div class="card branch-bar"><button type="button" id="do-push-btn" class="btn btn-soft" data-i18n="wb.push"></button>
             <div class="branch-bar-group">
               <span class="branch-bar-label" data-i18n="publish.branch">当前分支</span>
@@ -1089,6 +1094,7 @@
               </div>
             </div>
           </div>
+            </div>
           </aside>
         </div>
       </section>
@@ -1127,6 +1133,7 @@
             <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.draft"></strong><span class="muted" data-i18n="pref.draft"></span></div><input data-pref="draft" type="checkbox" class="fl-switch" ></div>
             <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.updated"></strong><span class="muted" data-i18n="pref.updated"></span></div><input data-pref="updated" type="checkbox" class="fl-switch" ></div>
             <div class="settings-row"><div class="settings-row-info"><strong data-i18n="wb.autosave"></strong><span class="muted" data-i18n="pref.autosave"></span></div><select data-pref="autosave"><option value="0" data-i18n="wb.off"></option><option value="3" data-i18n="wb.idle3"></option><option value="10" data-i18n="wb.idle10"></option><option value="30" data-i18n="wb.timer"></option></select></div>
+            <div class="settings-row"><div class="settings-row-info"><strong data-i18n="pref.previewJumpTitle"></strong><span class="muted" data-i18n="pref.previewJumpDesc"></span></div><input data-pref="previewJump" type="checkbox" class="fl-switch" ></div>
           </div>
           <div class="settings-section-title" data-i18n="pref.images"></div>
           <div class="settings-group">
@@ -1553,7 +1560,10 @@
           <div class="settings-group" id="runtime-card">
             <div class="settings-row">
               <strong data-i18n="runtime.title"></strong>
-              <button class="btn btn-soft" type="button" id="runtime-refresh" data-i18n="runtime.refresh"></button>
+              <div class="pref-buttons">
+                <button class="btn btn-soft" type="button" id="runtime-diagnose-btn" data-i18n="runtime.diagnose"></button>
+                <button class="btn btn-soft" type="button" id="runtime-refresh" data-i18n="runtime.refresh"></button>
+              </div>
             </div>
             <div id="runtime-results" aria-live="polite"></div>
             <div id="runtime-help" hidden>
@@ -1763,6 +1773,67 @@
           <button value="theirs" class="btn btn-primary" id="merge-conflict-theirs" data-i18n="merge.useTheirs"></button>
         </div>
       </form>
+    </dialog>
+    <dialog id="deps-install-dialog" class="glass-surface studio-sheet" aria-labelledby="deps-title">
+      <div class="sheet-stack">
+        <div class="sheet-head">
+          <strong id="deps-title" data-i18n="deps.title"></strong>
+          <span id="deps-ws-badge" class="sheet-badge"></span>
+        </div>
+        <div id="deps-manager-info" class="sheet-meta muted"></div>
+        <div id="deps-missing-manager" class="sheet-alert hidden">
+          <span id="deps-missing-text"></span>
+          <div class="pref-buttons">
+            <button type="button" class="btn btn-soft" id="deps-use-npm-btn" data-i18n="deps.useNpm"></button>
+            <button type="button" class="btn btn-soft" id="deps-guide-btn" data-i18n="deps.openGuide"></button>
+          </div>
+        </div>
+        <div class="deps-registry-row">
+          <span class="muted" data-i18n="deps.registryLabel"></span>
+          <div class="mode-switch" role="group" data-i18n-aria="deps.registryLabel">
+            <button type="button" class="mode-btn is-active" data-install-registry="official" data-i18n="deps.registryOfficial"></button>
+            <button type="button" class="mode-btn" data-install-registry="npmmirror" data-i18n="deps.registryMirror"></button>
+          </div>
+        </div>
+        <div id="deps-progress-wrap" class="deps-progress-wrap hidden">
+          <div class="deps-progress-track"><div class="deps-progress-bar"></div></div>
+        </div>
+        <div id="deps-stage-text" class="muted" aria-live="polite"></div>
+        <details id="deps-log-details" class="sheet-details">
+          <summary data-i18n="deps.showLog"></summary>
+          <div class="sheet-log-wrap">
+            <pre id="deps-log-output" class="sheet-log"></pre>
+            <button type="button" class="btn btn-soft btn-sm" id="deps-copy-log" data-i18n="deps.copyLog"></button>
+          </div>
+        </details>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-soft" id="deps-close-btn" data-i18n="notify.close"></button>
+          <button type="button" class="btn btn-danger hidden" id="deps-stop-btn" data-i18n="deps.stop"></button>
+          <button type="button" class="btn btn-primary" id="deps-start-btn" data-i18n="deps.start"></button>
+          <button type="button" class="btn btn-primary hidden" id="deps-preview-btn" data-i18n="deps.startPreview"></button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="preview-diag-dialog" class="glass-surface studio-sheet" aria-labelledby="diag-title">
+      <div class="sheet-stack">
+        <div class="sheet-head">
+          <strong id="diag-title"></strong>
+        </div>
+        <p id="diag-summary" class="sheet-desc muted"></p>
+        <div id="diag-meta" class="sheet-meta-box hidden"></div>
+        <details id="diag-log-details" class="sheet-details">
+          <summary data-i18n="diag.showLog"></summary>
+          <div class="sheet-log-wrap">
+            <pre id="diag-log-output" class="sheet-log"></pre>
+            <button type="button" class="btn btn-soft btn-sm" id="diag-copy-log" data-i18n="diag.copyLog"></button>
+          </div>
+        </details>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-soft" id="diag-close-btn" data-i18n="notify.close"></button>
+          <button type="button" class="btn btn-soft hidden" id="diag-secondary-btn"></button>
+          <button type="button" class="btn btn-primary" id="diag-primary-btn"></button>
+        </div>
+      </div>
     </dialog>
     <dialog id="branch-dialog" class="glass-surface studio-sheet" aria-labelledby="branch-title">
       <form method="dialog">

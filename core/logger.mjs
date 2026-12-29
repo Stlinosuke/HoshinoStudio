@@ -14,7 +14,7 @@ function formatTimestamp(d) {
   return `${formatDate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${ms}`;
 }
 
-function sanitizeText(value) {
+export function sanitizeText(value) {
   return String(value ?? '')
     .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
     .replace(/((?:DEEPSEEK_API_KEY|AI_API_KEY|api[_-]?key|token|authorization)\s*[:=]\s*["']?)[^\s"',;]+/gi, '$1[REDACTED]');
